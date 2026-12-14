@@ -37,6 +37,49 @@ minute. The command exits 1 if any check in any pass failed.
 | `--serial=<serial>` | The phone's adb serial for logcat, when the suite cannot match it to the CodeDroid phone. |
 | `--out=<dir>` | Where the evidence goes, instead of `test/live/runs/`. |
 
+### Only what a change needs
+
+`node test/live/scope.mjs [<base>]` says how much of the suite this branch's changes need, against
+where it left `origin/main` (on `main`, the last merge):
+
+| Scope | When | Run |
+| --- | --- | --- |
+| `none` | Only docs, skills, or the e2e, setup and other CLI commands changed | Nothing: `npm test` covers it |
+| `tools` | Only files behind particular tools (`TOOL_FILES` in `scope.mjs`), e.g. `adb-tool.js` | `--only=<the tools it names>` |
+| `full` | Anything else in `src/`, this suite, `test/fixtures/phone-tools.json`, or `package.json` beyond its version | Every check |
+
+### Run it from GitHub
+
+The **Live** workflow (`.github/workflows/live.yml`) runs the relay pass on the test phone. It never
+runs on its own and no pull request needs it: start it from the Actions tab (Live, Run workflow,
+pick the branch) or with
+
+```bash
+gh workflow run live.yml --ref <branch>                         # scope from the branch's changes
+gh workflow run live.yml --ref <branch> -f scope=full           # every check
+gh workflow run live.yml --ref <branch> -f scope=tools -f tools=tap,swipe
+```
+
+The report is in the run's summary. `evidence: true` uploads the run's folder as an artifact for 7
+days; the repository is public and the evidence has screens and the account's email, so it is off by
+default. The adb pass, `--task` and `--apk` stay on your computer.
+
+It needs, once:
+
+- The `CODEDROID_TOKEN` secret, an account token for CI. It stays valid while used every 30 days;
+  the workflow's scheduled job uses it twice a month without touching the phone.
+  ```bash
+  npx -y @codedroid/mcp login --ci | tee /dev/tty | grep -E '^[^ ]+$' | gh secret set CODEDROID_TOKEN -R codedroid-ai/codedroid-mcp
+  ```
+- The `LIVE_DEVICE` repository variable: the test phone's CodeDroid id (from `codedroid_devices`).
+- The first run's Allow: the phone asks once whether this new computer may connect.
+
+### The test phone
+
+A phone kept for this: CodeDroid signed in, its accessibility on and agreed to, Settings in English,
+on a charger, with Developer options > Stay awake on (`settings put global stay_on_while_plugged_in
+7`), no screen lock, and automatic system updates off so it does not restart into a locked screen.
+
 ## What it checks
 
 In order, in Settings and on the home screen. Each check is one tool's main path, or how it refuses
@@ -47,7 +90,7 @@ a bad call.
 | `codedroid_devices` | Lists the phones | The phone is connected, over the expected link |
 | `codedroid_status` | Reports the connection | No error |
 | `claim_device` | Claims the phone for 10 minutes | `claimed` and `yours` |
-| `device_info` | Reads the phone | Model, Android, CodeDroid version and screen size present; accessibility on, signed in, unlocked. Otherwise the pass stops here. |
+| `device_info` | Reads the phone | Model, Android, CodeDroid version and screen size present; accessibility on and agreed to, signed in, unlocked. Otherwise the pass stops here. |
 | `list_apps` | Searches "settings" | Settings is listed |
 | `press_key` | Presses home | No error |
 | `open_app` | Opens Settings on its first page | Settings is in front |

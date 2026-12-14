@@ -950,7 +950,9 @@ the Tools table above leaves a tool out, or while the live suite neither checks 
 To check every tool on a real phone, run the live suite with `npm run test:live`. How to run it,
 what each check does, and what a failed run leaves to triage are in
 [test/live/README.md](../test/live/README.md). Run it over adb and through the relay before a
-release that touches the links or the phone's tools.
+release that touches the links or the phone's tools. `node test/live/scope.mjs` says how much of it
+a branch needs, and the Live workflow runs that through the relay on the test phone, only when
+started by hand (`gh workflow run live.yml --ref <branch>`).
 
 ### Release
 
