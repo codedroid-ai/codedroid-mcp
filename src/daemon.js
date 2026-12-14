@@ -556,7 +556,7 @@ export async function startDaemon({
         if (!sessionId && isInitializeRequest(body)) {
           let server;
           // This session's own state: its screen options, its recording, its batch and flow tools.
-          const session = createSessionTools({ phones, cwd: clientCwd(req), flowJobs });
+          const session = createSessionTools({ phones, cwd: clientCwd(req), flowJobs, log });
           const adbTool = enableAdbTool && req.headers[CLIENT_ADB_HEADER] !== "off";
           try {
             // Phones queues each phone's calls itself and proves its links alive.

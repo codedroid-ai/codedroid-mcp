@@ -5,7 +5,7 @@
  *   batch               several screen tool calls in one round trip, with the screen held.
  *   record_start/stop   the session's phone tool calls as a Maestro flow (flow.js).
  *   run_flow            a flow replayed on the phone with no model in the loop.
- *   claim_device        device "any" takes whichever phone says it is available.
+ *   claim_device        device "any" takes whichever phone says it is available; wait_s waits for one.
  *
  * Each session has its own state (the last screen it read per phone, its recording), so two
  * clients on one computer never see each other's diffs or steps. The screen itself is shared and
@@ -21,7 +21,7 @@ import { saveE2eTestsTool } from "./e2e-save-tests.js";
 import { FlowError, Recorder, parseFlow, runFlow, textOf } from "./flow.js";
 import { describeHost, deviceKey } from "./host.js";
 import { DEVICE_SCHEMA } from "./phones.js";
-import { SESSION_META_KEY } from "./proxy-core.js";
+import { SESSION_META_KEY, within } from "./proxy-core.js";
 import { GET_SCREEN_OPTIONS, ScreenOptions } from "./screen-text.js";
 
 /** Tools a batch may hold: they act on or read the screen, and answer within one call. */
@@ -52,6 +52,20 @@ const CLAIM_DEVICE_SCHEMA = {
   type: "string",
   description: `${DEVICE_SCHEMA.description} "${ANY_DEVICE}" takes whichever phone is available.`,
 };
+/** How long one claim_device call may wait for a phone to free: under Codex's 60 s tool timeout. */
+const CLAIM_WAIT_MAX_S = 55;
+const CLAIM_POLL_MS = 2_000;
+const CLAIM_WAIT_SCHEMA = {
+  type: "integer",
+  minimum: 0,
+  maximum: CLAIM_WAIT_MAX_S,
+  description: `Wait up to this many seconds for the phone to be free before answering in_use (default 0). Call again to keep waiting.`,
+};
+/** What the bridge adds to the phone's in_use refusal: how to wait here, and that looking is still allowed. */
+const IN_USE_HINT = "claim_device with wait_s waits for the phone to free; reads (get_screen, take_screenshot, device_info) pass meanwhile.";
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A phone's answer that another caller holds it, or claimAny's that every phone is held. */
+const refusedInUse = (result) => !!result.isError && /in_use/.test(textOf(result));
 
 /** How long run_flow waits in one call before saying it is still running. */
 const FLOW_WAIT_MS = 50_000;
@@ -95,8 +109,9 @@ function flowKey(args) {
  * @param {import("./phones.js").Phones} options.phones
  * @param {string|null} options.cwd the client's working directory, for file paths
  * @param {Map} options.flowJobs runs under way, shared by the daemon's sessions
+ * @param {(msg: string) => void} [options.log] where a release that failed at the session's end is said
  */
-export function createSessionTools({ phones, cwd = null, flowJobs = new Map() }) {
+export function createSessionTools({ phones, cwd = null, flowJobs = new Map(), log = () => {} }) {
   const screens = new ScreenOptions();
   const recorder = new Recorder();
   /** The phones this session may hold, by the device argument that named them: the _meta it last called with. */
@@ -139,10 +154,39 @@ export function createSessionTools({ phones, cwd = null, flowJobs = new Map() })
     return failure(`No phone is available now. ${seen.length ? seen.join("; ") : "None is paired."} Wait and try again, or name one.`);
   };
 
+  /**
+   * claim_device: a named phone, or "any"; with wait_s, tried again every few seconds while the
+   * answer is in_use, until the phone frees or the wait is up. The phone never sees wait_s.
+   */
+  const claim = async (args, forward, meta) => {
+    const { wait_s, ...phoneArgs } = args;
+    const waitMs = Math.min(Math.max(Number(wait_s) || 0, 0), CLAIM_WAIT_MAX_S) * 1000;
+    const any = String(phoneArgs.device ?? "").trim().toLowerCase() === ANY_DEVICE;
+    const once = async () => {
+      if (any) return claimAny(phoneArgs, forward, meta);
+      const result = await forward(phoneArgs);
+      track("claim_device", phoneArgs.device, meta, result);
+      return result;
+    };
+    const started = Date.now();
+    const deadline = started + waitMs;
+    let result = await once();
+    while (refusedInUse(result) && Date.now() < deadline) {
+      await sleep(Math.min(CLAIM_POLL_MS, deadline - Date.now()));
+      result = await once();
+    }
+    if (!waitMs) return result;
+    const waited = Math.round((Date.now() - started) / 1000);
+    const note = refusedInUse(result)
+      ? `Waited ${waited} s and it is still in use. Call claim_device again with wait_s to keep waiting, or use another phone.`
+      : `Free after waiting ${waited} s.`;
+    return { ...result, content: [...(result.content ?? []), { type: "text", text: note }] };
+  };
+
   /** One phone tool call: the options this computer adds, the recording, and the phones it holds. */
   const handle = async ({ name, args = {}, forward, meta }) => {
     const screenKey = args.device ?? "";
-    if (name === "claim_device" && String(args.device ?? "").trim().toLowerCase() === ANY_DEVICE) return claimAny(args, forward, meta);
+    if (name === "claim_device") return claim(args, forward, meta);
     if (name === "get_screen") {
       const { options, phoneArgs } = ScreenOptions.split(args);
       const result = await forward(phoneArgs);
@@ -153,20 +197,29 @@ export function createSessionTools({ phones, cwd = null, flowJobs = new Map() })
     const result = await forward(args);
     recorder.observe({ name, args, result, lastScreen });
     track(name, args.device, meta, result);
+    if (refusedInUse(result)) return { ...result, content: [...(result.content ?? []), { type: "text", text: IN_USE_HINT }] };
     return result;
   };
 
   /**
    * The session ended: let go of every phone it held, so the next agent need not wait out the hold.
-   * Queued behind that phone's screen calls, so it never lands in the middle of a batch or flow.
+   * Queued behind that phone's screen calls, so it never lands in the middle of a batch or flow. A
+   * release that fails is logged: the hold then lapses on the phone by itself (idle time, or a
+   * minute after this computer's link drops), and nobody is told nothing.
    */
   const releaseHeld = async () => {
     const phonesHeld = [...held.entries()];
     held.clear();
     await Promise.all(
-      phonesHeld.map(([device, meta]) =>
-        phones.withPhone(device || undefined, ({ call }) => call("release_device"), { timeout: RELEASE_TIMEOUT_MS, meta }).catch(() => {}),
-      ),
+      phonesHeld.map(async ([device, meta]) => {
+        const which = device || "the phone";
+        try {
+          const result = await phones.withPhone(device || undefined, ({ call }) => call("release_device"), { timeout: RELEASE_TIMEOUT_MS, meta });
+          if (result.isError) log(`Could not release ${which} at the session's end: ${textOf(result)}`);
+        } catch (e) {
+          log(`Could not release ${which} at the session's end: ${e.message}`);
+        }
+      }),
     );
   };
 
@@ -174,7 +227,7 @@ export function createSessionTools({ phones, cwd = null, flowJobs = new Map() })
     let shaped = definition;
     if (definition.name === "claim_device") {
       const schema = definition.inputSchema ?? { type: "object" };
-      shaped = { ...definition, inputSchema: { ...schema, properties: { ...schema.properties, device: CLAIM_DEVICE_SCHEMA } } };
+      shaped = { ...definition, inputSchema: { ...schema, properties: { ...schema.properties, device: CLAIM_DEVICE_SCHEMA, wait_s: CLAIM_WAIT_SCHEMA } } };
     }
     if (definition.name === "get_screen") {
       const schema = definition.inputSchema ?? { type: "object" };
@@ -384,7 +437,7 @@ export function createSessionTools({ phones, cwd = null, flowJobs = new Map() })
           });
         flowJobs.set(key, job);
       }
-      const outcome = await Promise.race([job.promise, new Promise((resolve) => setTimeout(() => resolve(null), FLOW_WAIT_MS))]);
+      const outcome = await within(job.promise, FLOW_WAIT_MS);
       if (!outcome) {
         return text(`Still running after ${Math.round((Date.now() - job.startedAt) / 1000)} s, at step ${job.log.length + 1}. Call run_flow again with the same ${file !== undefined ? "path" : "yaml"} to keep waiting.\n${job.log.join("\n")}`);
       }

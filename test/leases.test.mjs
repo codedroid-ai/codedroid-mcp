@@ -2,10 +2,10 @@
  * Shared phones: the bridge's part of the phone's leases — no phone required.
  *
  * Each fake phone keeps a lease the way CodeDroid does (holder = the session in _meta; a call that
- * names none speaks for the whole computer) and refuses other sessions with in_use. The bridge must
- * name the session on every call it makes for one (direct, batch, flow, install), say which phones
- * are free, claim "any" free phone, let go of a session's phones when its client ends it, and keep
- * them held when the daemon itself restarts.
+ * names none speaks for the whole computer), lets other sessions read, and refuses them in_use when
+ * they act. The bridge must name the session on every call it makes for one (direct, batch, flow,
+ * install), say which phones are free, claim "any" free phone, wait for one with wait_s, let go of
+ * a session's phones when its client ends it, and keep them held when the daemon itself restarts.
  *
  * Run: node test/leases.test.mjs
  */
@@ -61,7 +61,9 @@ function fakePhone(pairing) {
       state.stealNext = false;
       state.holder = "someone-else";
     }
-    if (state.holder !== undefined && !same(state.holder) && session !== null) return json({ error: "in_use", message: `agent ${state.holder} is using this device` }, true);
+    if (state.holder !== undefined && !same(state.holder) && session !== null && !READ_ONLY.has(name)) {
+      return json({ error: "in_use", message: `agent ${state.holder} is using this device` }, true);
+    }
     if (name === "claim_device" || (state.holder === undefined && !READ_ONLY.has(name))) state.holder = session;
     if (name === "fail") return json({ error: "stale_node", message: "gone" }, true);
     return json({ ok: name, on: pairing.device.model });
@@ -115,6 +117,26 @@ try {
   const refused = await bo.callTool({ name: "tap", arguments: { device: "Pixel 9" } });
   assert.equal(refused.isError, true);
   assert.match(text(refused), /in_use/);
+  assert.match(text(refused), /claim_device with wait_s waits/, "the bridge says how to wait");
+  // Looking at a held phone is allowed; the look holds nothing and renews nothing.
+  const boLook = await bo.callTool({ name: "get_screen", arguments: { device: "Pixel 9" } });
+  assert.equal(boLook.isError, false, text(boLook));
+  assert.equal(phones.get(PIXEL.device.id).holder, anaSession);
+
+  // ── wait_s: a claim waits for the phone to free, and says how long it waited ──
+  const waitTool = (await ana.listTools()).tools.find((t) => t.name === "claim_device");
+  assert.equal(waitTool.inputSchema.properties.wait_s.maximum, 55);
+  const shortWait = await carol.callTool({ name: "claim_device", arguments: { device: "Pixel 9", wait_s: 1 } });
+  assert.equal(shortWait.isError, true);
+  assert.match(text(shortWait), /in_use[\s\S]*Waited 1 s and it is still in use/);
+  setTimeout(() => ana.callTool({ name: "release_device", arguments: { device: "Pixel 9" } }), 1_200);
+  const waitedAny = await carol.callTool({ name: "claim_device", arguments: { device: "any", wait_s: 10 } });
+  assert.equal(waitedAny.isError, false, text(waitedAny));
+  assert.match(text(waitedAny), /Claimed Pixel 9/);
+  assert.match(text(waitedAny), /Free after waiting [1-4] s\./);
+  assert.ok(!callsOf(PIXEL).some((c) => c.name === "claim_device" && c.session === undefined), "every claim named carol's session");
+  await carol.callTool({ name: "release_device", arguments: { device: "Pixel 9" } });
+  await ana.callTool({ name: "claim_device", arguments: { device: "Pixel 9" } });
 
   // ── codedroid_devices: who holds what, from the phones themselves ───
   const listed = JSON.parse(text(await bo.callTool({ name: "codedroid_devices", arguments: {} }))).devices;

@@ -362,20 +362,36 @@ async function main() {
     const client = await daemonClient(port, enableAdbTool);
     const phone = args.device ? { device: args.device } : {};
     // A free phone is claimed for the run, so the fleet sees what holds it, and let go after: a CI
-    // run must not leave it held. One this computer already holds (an agent's) is left as it was.
+    // run must not leave it held. One an agent of this computer holds runs the flow under that hold
+    // (the agent asked for it); one another command of this computer or another computer holds is
+    // refused here, before any step runs on it.
     const claim = async () => {
+      const text = (result) => result.content?.[0]?.text ?? "";
+      const info = await client.callTool({ name: "device_info", arguments: phone }, undefined, { timeout: 30_000 });
+      if (info.isError) fatal(`Could not check whether the phone is free: ${text(info)}`);
+      let status;
       try {
-        const info = await client.callTool({ name: "device_info", arguments: phone }, undefined, { timeout: 30_000 });
-        if (info.isError || JSON.parse(info.content?.[0]?.text ?? "{}").status !== "available") return false;
-        const claimed = await client.callTool(
-          { name: "claim_device", arguments: { ...phone, purpose: `flow run ${path.basename(file)}`, idle_minutes: 5 } },
-          undefined,
-          { timeout: 30_000 },
-        );
-        return !claimed.isError;
+        status = JSON.parse(text(info));
       } catch (e) {
+        fatal(`Could not read the phone's device_info: ${text(info)}`);
+      }
+      if (status.status === "in_use") {
+        const lease = status.lease ?? {};
+        const what = lease.purpose ? ` for "${lease.purpose}"` : "";
+        const frees = lease.frees_in_s !== undefined ? `, free in ${lease.frees_in_s} s unless renewed` : "";
+        if (lease.yours) fatal(`Another command on this computer holds the phone${what}${frees}. Wait for it, or name another phone with --device.`);
+        if (lease.same_computer === false) fatal(`${lease.holder ?? "Another computer"} holds the phone${what}${frees}. Wait for it, or name another phone with --device.`);
+        if (!lease.holder) fatal("CodeDroid is running a task on the phone. Wait for it to end, or cancel it, then run the flow again.");
         return false;
       }
+      if (status.status !== "available") return false;
+      const claimed = await client.callTool(
+        { name: "claim_device", arguments: { ...phone, purpose: `flow run ${path.basename(file)}`, idle_minutes: 5 } },
+        undefined,
+        { timeout: 30_000 },
+      );
+      if (claimed.isError) fatal(`Could not claim the phone for the run: ${text(claimed)}`);
+      return true;
     };
     const claimed = await claim();
     let result;
