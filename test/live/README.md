@@ -113,7 +113,7 @@ a bad call.
 | `record_start` | Records: open Settings, tap "Apps", back | No error |
 | `record_stop` | Saves the recording | A Maestro flow with `launchApp` and the tap |
 | `run_flow` | Replays that flow | `Passed` |
-| `screencast` | Starts a cast, then stops it | Frames arrive within 20 s |
+| `screencast` | Starts a cast, then stops it | Frames arrive within 20 s. Skipped, saying so, through the relay when CodeDroid is older than 0.1.1420. |
 | `adb` ² | `shell getprop ro.product.model` | Prints the model |
 | `install_apk` ² | Installs `--apk` | No error |
 | `run_task` ² | Starts "Open the Settings app, then stop." | A `task_id` |

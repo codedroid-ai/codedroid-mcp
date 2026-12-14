@@ -486,7 +486,9 @@ async function runPass({ device, link, withTask, apk, serial: givenSerial, outDi
     });
 
     await check("screencast", "start, frames arrive, stop", async () => {
-      const started = await ok("screencast", { action: "start" }, 120_000);
+      const started = await call("screencast", { action: "start" }, 120_000);
+      if (started.result.isError && /is older than screencasts/.test(started.text)) return started.text.split("\n")[0];
+      expect(!started.result.isError, `screencast failed: ${started.text.slice(0, 300)}`);
       expect(/http:\/\/127\.0\.0\.1:\d+\/cast\//.test(started.text), started.text.slice(0, 300));
       try {
         let frames = 0;
