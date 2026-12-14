@@ -67,9 +67,11 @@ default. The adb pass, `--task` and `--apk` stay on your computer.
 It needs, once:
 
 - The `CODEDROID_TOKEN` secret, an account token for CI. It stays valid while used every 30 days;
-  the workflow's scheduled job uses it twice a month without touching the phone.
+  the workflow's scheduled job uses it twice a month without touching the phone. Run it outside this
+  repository: `npx @codedroid/mcp` cannot start inside the package (see Development in
+  docs/reference.md).
   ```bash
-  npx -y @codedroid/mcp login --ci | tee /dev/tty | grep -E '^[^ ]+$' | gh secret set CODEDROID_TOKEN -R codedroid-ai/codedroid-mcp
+  cd ~ && T=$(npx -y @codedroid/mcp login --ci | tee /dev/tty | grep -E '^[^ ]+$') && [ -n "$T" ] && printf %s "$T" | gh secret set CODEDROID_TOKEN -R codedroid-ai/codedroid-mcp
   ```
 - The `LIVE_DEVICE` repository variable: the test phone's CodeDroid id (from `codedroid_devices`).
 - The first run's Allow: the phone asks once whether this new computer may connect.
