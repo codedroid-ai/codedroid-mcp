@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { probe } from "../../src/local-transport.js";
 import { parseDevices } from "../../src/phone-setup.js";
+import { findAdb } from "../../src/screencast.js";
 
 const APP = "com.codedroid.agent";
 /** Seconds of logcat kept on each side of a failed check. */
@@ -82,7 +83,7 @@ export class Logcat {
     const phoneNow = Number((await adb(["shell", "date +%s.%N"], { serial })).trim());
     const uid = (await adb(["shell", `pm list packages -U ${APP}`], { serial })).match(/uid:(\d+)/)?.[1] ?? null;
     const out = fs.openSync(file, "w");
-    const child = spawn(process.env.ADB || "adb", ["-s", serial, "logcat", "-v", "epoch", "-v", "uid", "-b", "main", "-b", "system", "-b", "crash", "-T", phoneNow.toFixed(3)], {
+    const child = spawn(await findAdb(), ["-s", serial, "logcat", "-v", "epoch", "-v", "uid", "-b", "main", "-b", "system", "-b", "crash", "-T", phoneNow.toFixed(3)], {
       stdio: ["ignore", out, "ignore"],
     });
     fs.closeSync(out);

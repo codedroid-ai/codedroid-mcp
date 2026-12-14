@@ -363,8 +363,9 @@ async function runPass({ device, link, withTask, apk, serial: givenSerial, outDi
       for (const key of ["model_name", "os_version", "app_version_name", "screen_resolution"]) expect(info[key], `no ${key}`);
       expect(info.accessibility === true && info.signed_in === true, `not ready: ${JSON.stringify(info)}`);
       expect(info.locked === false, "the phone is locked: unlock it and run again");
+      expect(info.consented !== false, "CodeDroid's Accessibility disclosure is not agreed: open CodeDroid on the phone, tap Review and agree");
     });
-    if (info?.locked !== false) throw new Error("Stopped: the phone is not ready to drive.");
+    if (info?.locked !== false || info?.consented === false) throw new Error("Stopped: the phone is not ready to drive.");
 
     await check("list_apps", "finds Settings", async () => {
       expect((await ok("list_apps", { query: "settings" })).text.includes(SETTINGS), "Settings is not listed");
@@ -485,7 +486,9 @@ async function runPass({ device, link, withTask, apk, serial: givenSerial, outDi
     });
 
     await check("screencast", "start, frames arrive, stop", async () => {
-      const started = await ok("screencast", { action: "start" }, 120_000);
+      const started = await call("screencast", { action: "start" }, 120_000);
+      if (started.result.isError && /is older than screencasts/.test(started.text)) return started.text.split("\n")[0];
+      expect(!started.result.isError, `screencast failed: ${started.text.slice(0, 300)}`);
       expect(/http:\/\/127\.0\.0\.1:\d+\/cast\//.test(started.text), started.text.slice(0, 300));
       try {
         let frames = 0;

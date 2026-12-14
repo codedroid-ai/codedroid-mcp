@@ -1,0 +1,120 @@
+# The live suite (test/live) on the test phone, through CodeDroid's relay. Never required and never
+# automatic: run it from the Actions tab or `gh workflow run live.yml --ref <branch>`. The scheduled
+# run only uses the CODEDROID_TOKEN secret so it stays valid (it lapses after 30 days unused); it
+# does not touch the phone.
+name: Live
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "auto: from the files the branch changes. full: every check. tools: only the tools below."
+        type: choice
+        options: [auto, full, tools]
+        default: auto
+      tools:
+        description: "With scope tools: comma-separated, e.g. tap,swipe"
+        type: string
+        default: ""
+      device:
+        description: "The phone's id or model. Empty: the LIVE_DEVICE repository variable."
+        type: string
+        default: ""
+      evidence:
+        description: "Upload the run's evidence (screens, calls, account email) as an artifact. The repository is public."
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 9 1,15 * *"
+
+permissions:
+  contents: read
+
+# One phone: runs wait for each other.
+concurrency:
+  group: live-phone
+  cancel-in-progress: false
+
+jobs:
+  live:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CODEDROID_TOKEN: ${{ secrets.CODEDROID_TOKEN }}
+      CODEDROID_MCP_UPDATE_CHECK: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Pick the checks
+        id: scope
+        env:
+          SCOPE: ${{ inputs.scope }}
+          TOOLS: ${{ inputs.tools }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CODEDROID_TOKEN" ]; then
+            echo "::error::No CODEDROID_TOKEN secret. See test/live/README.md, Run it from GitHub."
+            exit 1
+          fi
+          case "$SCOPE" in
+            full) tier=full; only="" ;;
+            tools)
+              [ -n "$TOOLS" ] || { echo "::error::scope tools needs the tools input."; exit 1; }
+              tier=tools; only="$TOOLS" ;;
+            *)
+              picked=$(node test/live/scope.mjs)
+              echo "$picked"
+              tier=$(echo "$picked" | jq -r .tier)
+              only=$(echo "$picked" | jq -r '.tools | join(",")')
+              echo "Scope from the changes since $(echo "$picked" | jq -r .base): **$tier** $(echo "$picked" | jq -r '.why | join(", ")')" >> "$GITHUB_STEP_SUMMARY" ;;
+          esac
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "only=$only" >> "$GITHUB_OUTPUT"
+          if [ "$tier" = none ]; then echo "Nothing the phone runs changed: no live checks." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Run the live suite through the relay
+        if: steps.scope.outputs.tier != 'none'
+        env:
+          DEVICE: ${{ inputs.device || vars.LIVE_DEVICE }}
+          ONLY: ${{ steps.scope.outputs.only }}
+        run: |
+          set -uo pipefail
+          args=(--relay --out=live-run)
+          [ -n "$DEVICE" ] && args=("$DEVICE" "${args[@]}")
+          [ -n "$ONLY" ] && args+=("--only=$ONLY")
+          node test/live/live.mjs "${args[@]}"
+          code=$?
+          if [ -f live-run/relay/report.txt ]; then
+            { echo '```'; cat live-run/relay/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.evidence && steps.scope.outputs.tier != 'none'
+        with:
+          name: live-run
+          path: live-run
+          retention-days: 7
+
+  keep-token:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      CODEDROID_TOKEN: ${{ secrets.CODEDROID_TOKEN }}
+      CODEDROID_MCP_UPDATE_CHECK: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Use the token
+        run: |
+          if [ -z "$CODEDROID_TOKEN" ]; then echo "No CODEDROID_TOKEN secret: nothing to keep."; exit 0; fi
+          node src/index.js call codedroid_devices > /dev/null
