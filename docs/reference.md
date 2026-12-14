@@ -804,7 +804,8 @@ keeps each job whole, so another caller's tap never lands in the middle of yours
   acting call gets `in_use`: the reply names the holder (for example "claude-code on ana-mbp"), its
   purpose, and how long until it frees, and the local bridge adds how to wait for it.
 - **Waiting.** `claim_device` with `wait_s` (up to 55) tries again every two seconds until the phone
-  frees or the time is up, then says how long it waited; call it again to keep waiting. It works
+  frees or the time is up, then says how long it waited, answering within `wait_s` even when a phone
+  is slow to say; call it again to keep waiting. It works
   with `device` "any" too.
 - **Status.** `codedroid_devices` lists each phone as `available`, `in_use` (with `lease`: `holder`,
   `yours`, `same_computer`, `purpose`, `held_s`, `idle_s`, `frees_in_s`, and `holder_disconnected`

@@ -55,6 +55,10 @@ const CLAIM_DEVICE_SCHEMA = {
 /** How long one claim_device call may wait for a phone to free: under Codex's 60 s tool timeout. */
 const CLAIM_WAIT_MAX_S = 55;
 const CLAIM_POLL_MS = 2_000;
+/** How long the phones have to say whether they are free on a try after the first. */
+const CLAIM_PROBE_MS = 2_000;
+/** Room a try after the first needs: the probe, then the claim itself. None starts without it. */
+const CLAIM_RETRY_MS = 3_000;
 const CLAIM_WAIT_SCHEMA = {
   type: "integer",
   minimum: 0,
@@ -64,7 +68,7 @@ const CLAIM_WAIT_SCHEMA = {
 /** What the bridge adds to the phone's in_use refusal: how to wait here, and that looking is still allowed. */
 const IN_USE_HINT = "claim_device with wait_s waits for the phone to free; reads (get_screen, take_screenshot, device_info) pass meanwhile.";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** A phone's answer that another caller holds it, or claimAny's that every phone is held. */
+/** A phone's answer that another caller holds it. */
 const refusedInUse = (result) => !!result.isError && /in_use/.test(textOf(result));
 
 /** How long run_flow waits in one call before saying it is still running. */
@@ -135,9 +139,13 @@ export function createSessionTools({ phones, cwd = null, flowJobs = new Map(), l
     held.set(device ?? "", meta);
   };
 
-  /** claim_device on whichever phone says it is available, the next one when another caller takes it first. */
-  const claimAny = async (args, forward, meta) => {
-    const statuses = await phones.statuses(meta);
+  /**
+   * claim_device on whichever phone says it is available, the next one when another caller takes it
+   * first. [probeMs] bounds how long each phone has to say. {result, retry}: retry when none was
+   * claimed but one is held, was taken first, or did not say in time, so a later try may get it.
+   */
+  const claimAny = async (args, forward, meta, probeMs) => {
+    const statuses = await phones.statuses(meta, { waitMs: probeMs });
     // A phone this session already holds first: calling it twice must not tie up a second one.
     const candidates = [...statuses.filter((s) => s.lease?.yours), ...statuses.filter((s) => s.status === "available")];
     for (const { entry } of candidates) {
@@ -146,38 +154,46 @@ export function createSessionTools({ phones, cwd = null, flowJobs = new Map(), l
       if (!result.isError) {
         track("claim_device", id, meta, result);
         const note = `Claimed ${describeHost(entry.pairing)}: pass device "${id}" on every call, and release_device with it when done.`;
-        return { ...result, content: [{ type: "text", text: note }, ...(result.content ?? [])] };
+        return { result: { ...result, content: [{ type: "text", text: note }, ...(result.content ?? [])] }, retry: false };
       }
-      if (!/"in_use"/.test(textOf(result))) return result;
+      if (!/"in_use"/.test(textOf(result))) return { result, retry: false };
     }
     const seen = statuses.map((s) => `${describeHost(s.entry.pairing)}: ${s.status}${s.lease ? ` (${s.lease.holder})` : ""}`);
-    return failure(`No phone is available now. ${seen.length ? seen.join("; ") : "None is paired."} Wait and try again, or name one.`);
+    return {
+      result: failure(`No phone is available now. ${seen.length ? seen.join("; ") : "None is paired."} Wait and try again, or name one.`),
+      retry: statuses.some((s) => s.status === "in_use" || s.status === "available" || s.late),
+    };
   };
 
   /**
    * claim_device: a named phone, or "any"; with wait_s, tried again every few seconds while the
-   * answer is in_use, until the phone frees or the wait is up. The phone never sees wait_s.
+   * answer is in_use, until the phone frees or the wait is up. A try after the first starts only
+   * with CLAIM_RETRY_MS left and probes for at most CLAIM_PROBE_MS, so the answer comes within
+   * wait_s. The phone never sees wait_s.
    */
   const claim = async (args, forward, meta) => {
     const { wait_s, ...phoneArgs } = args;
     const waitMs = Math.min(Math.max(Number(wait_s) || 0, 0), CLAIM_WAIT_MAX_S) * 1000;
     const any = String(phoneArgs.device ?? "").trim().toLowerCase() === ANY_DEVICE;
-    const once = async () => {
-      if (any) return claimAny(phoneArgs, forward, meta);
+    const once = async (probeMs) => {
+      if (any) return claimAny(phoneArgs, forward, meta, probeMs);
       const result = await forward(phoneArgs);
       track("claim_device", phoneArgs.device, meta, result);
-      return result;
+      return { result, retry: refusedInUse(result) };
     };
     const started = Date.now();
     const deadline = started + waitMs;
-    let result = await once();
-    while (refusedInUse(result) && Date.now() < deadline) {
-      await sleep(Math.min(CLAIM_POLL_MS, deadline - Date.now()));
-      result = await once();
+    let { result, retry } = await once();
+    while (retry) {
+      const room = deadline - CLAIM_RETRY_MS - Date.now();
+      if (room <= 0) break;
+      await sleep(Math.min(CLAIM_POLL_MS, room));
+      ({ result, retry } = await once(CLAIM_PROBE_MS));
     }
-    if (!waitMs) return result;
+    // A failure the wait cannot fix (offline, busy) is said as it is.
+    if (!waitMs || (result.isError && !retry)) return result;
     const waited = Math.round((Date.now() - started) / 1000);
-    const note = refusedInUse(result)
+    const note = result.isError
       ? `Waited ${waited} s and it is still in use. Call claim_device again with wait_s to keep waiting, or use another phone.`
       : `Free after waiting ${waited} s.`;
     return { ...result, content: [...(result.content ?? []), { type: "text", text: note }] };

@@ -30,7 +30,7 @@ const GALAXY = pairingOf("5ca1ab1e-1111-4222-8333-444455556666", "Galaxy S24");
  * the holder is a session (or null, the computer itself); a call naming no session runs under any
  * hold but never releases another's; acting on a free phone holds it even when the action fails.
  */
-const phones = new Map([PIXEL, GALAXY].map((p) => [p.device.id, { holder: undefined, calls: [], stealNext: false }]));
+const phones = new Map([PIXEL, GALAXY].map((p) => [p.device.id, { holder: undefined, calls: [], stealNext: false, silent: false }]));
 const READ_ONLY = new Set(["get_screen", "device_info"]);
 const json = (value, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(value) }], isError });
 
@@ -50,6 +50,7 @@ function fakePhone(pairing) {
     const same = (holder) => holder === session;
     const free = state.holder === undefined;
     if (name === "device_info") {
+      if (state.silent) return new Promise(() => {});
       return json({ model_name: pairing.device.model, status: free ? "available" : "in_use", lease: free ? null : { holder: `agent ${state.holder}`, yours: same(state.holder) } });
     }
     if (name === "release_device") {
@@ -126,7 +127,8 @@ try {
   // ── wait_s: a claim waits for the phone to free, and says how long it waited ──
   const waitTool = (await ana.listTools()).tools.find((t) => t.name === "claim_device");
   assert.equal(waitTool.inputSchema.properties.wait_s.maximum, 55);
-  const shortWait = await carol.callTool({ name: "claim_device", arguments: { device: "Pixel 9", wait_s: 1 } });
+  // A try starts only with room to end in time: wait_s 4 tries again once, a second in.
+  const shortWait = await carol.callTool({ name: "claim_device", arguments: { device: "Pixel 9", wait_s: 4 } });
   assert.equal(shortWait.isError, true);
   assert.match(text(shortWait), /in_use[\s\S]*Waited 1 s and it is still in use/);
   setTimeout(() => ana.callTool({ name: "release_device", arguments: { device: "Pixel 9" } }), 1_200);
@@ -137,6 +139,24 @@ try {
   assert.ok(!callsOf(PIXEL).some((c) => c.name === "claim_device" && c.session === undefined), "every claim named carol's session");
   await carol.callTool({ name: "release_device", arguments: { device: "Pixel 9" } });
   await ana.callTool({ name: "claim_device", arguments: { device: "Pixel 9" } });
+
+  // A phone that never says whether it is free cannot stretch the wait past wait_s: the first try
+  // gives it its full time, a later one only CLAIM_PROBE_MS, and none starts without room to end.
+  phones.get(GALAXY.device.id).silent = true;
+  const pixelInfos = () => callsOf(PIXEL).filter((c) => c.name === "device_info").length;
+  const infosBefore = pixelInfos();
+  const waitStarted = Date.now();
+  const silentWait = await carol.callTool({ name: "claim_device", arguments: { device: "any", wait_s: 9 } });
+  const silentWaitMs = Date.now() - waitStarted;
+  phones.get(GALAXY.device.id).silent = false;
+  assert.equal(silentWait.isError, true);
+  assert.match(text(silentWait), /Pixel 9 \(.*\): in_use[\s\S]*Galaxy S24 \(.*\): online[\s\S]*still in use/);
+  assert.ok(pixelInfos() - infosBefore >= 2, "it tried again");
+  assert.ok(silentWaitMs <= 9_000, `answered after ${silentWaitMs} ms, past wait_s`);
+  // A failure waiting cannot fix is said as it is, with no note about waiting.
+  const offlineWait = await carol.callTool({ name: "claim_device", arguments: { device: "Moto", wait_s: 5 } });
+  assert.equal(offlineWait.isError, true);
+  assert.doesNotMatch(text(offlineWait), /Waited|Free after/);
 
   // ── codedroid_devices: who holds what, from the phones themselves ───
   const listed = JSON.parse(text(await bo.callTool({ name: "codedroid_devices", arguments: {} }))).devices;

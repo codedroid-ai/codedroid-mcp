@@ -138,6 +138,14 @@ assert.match(slow.problem, /did not say whether it is free/);
 assert.equal(trusting.state, "connected", "a phone that answers a ping keeps its link");
 assert.equal(connects, connectsBefore + 1);
 
+// ── 7b. waitMs bounds the whole answer: a phone that has not said by then is late ─
+const lateStarted = Date.now();
+const [late] = await phones.statuses(undefined, { waitMs: 50 });
+assert.equal(late.status, "online");
+assert.equal(late.late, true);
+assert.ok(Date.now() - lateStarted < 250, "answered at waitMs, not statusWaitMs");
+busy = false;
+
 await phones.close();
 
 // ── 8. A phone the server just said holds no link: offline at once, nothing dialled ─
