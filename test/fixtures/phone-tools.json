@@ -404,7 +404,7 @@
       }
     },
     "name": "claim_device",
-    "description": "Hold the device for your job alone: until release_device, or idle_minutes with no call from you. Other agents and computers get in_use meanwhile. Acting on a free device holds it for 5 idle minutes by itself; claim for a longer job. force takes it from another agent on this same computer.",
+    "description": "Hold the device for your job alone: until release_device, or idle_minutes with no call from you. Other agents and computers may still read it meanwhile, but get in_use when they act. Acting on a free device holds it for 5 idle minutes by itself; claim for a longer job. force takes it from another agent on this same computer.",
     "annotations": {
       "idempotentHint": true,
       "openWorldHint": false,

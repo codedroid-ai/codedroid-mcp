@@ -134,7 +134,7 @@ Stop a run_task task.
 
 on the phone
 
-Hold the device for your job alone: until release_device, or idle_minutes with no call from you. Other agents and computers get in_use meanwhile. Acting on a free device holds it for 5 idle minutes by itself; claim for a longer job. force takes it from another agent on this same computer.
+Hold the device for your job alone: until release_device, or idle_minutes with no call from you. Other agents and computers may still read it meanwhile, but get in_use when they act. Acting on a free device holds it for 5 idle minutes by itself; claim for a longer job. force takes it from another agent on this same computer.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -142,6 +142,7 @@ Hold the device for your job alone: until release_device, or idle_minutes with n
 | `force` | boolean |  |  (default `false`) |
 | `idle_minutes` | integer |  |  (min 1, max 30, default `15`) |
 | `purpose` | string |  | What the job is, shown to others |
+| `wait_s` | integer |  | Wait up to this many seconds for the phone to be free before answering in_use (default 0). Call again to keep waiting. (min 0, max 55) |
 
 ### `clipboard`
 
