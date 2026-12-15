@@ -35,7 +35,8 @@ a full audit on a device settles those.
 ## 2. Mark each row
 
 IDs are the test IDs of Google's adaptive app quality guidelines (`T-...`); the layout rows carry the
-guideline IDs that `T-Layout_Flow` tests.
+guideline IDs that `T-Layout_Flow` tests. A row marked `(extra)` is a check with no ID in the guidelines;
+it counts in its tier like any other row.
 
 For each row in the table, grep for the signals and mark it:
 - `fail`: a blocker in the table is in the code (for an activity the user reaches, not a dead one).
@@ -47,14 +48,14 @@ For each row in the table, grep for the signals and mark it:
 Each mark gets one line of evidence: `file:line` or the grep that came back empty. Name a row by
 ID and test point everywhere ("T-Keyboard_Input Back key"): several rows share an ID.
 
-Manifest blockers apply to every row of T-Config_Combinations, T-Multi-Window_Functionality and
-Responsive_adaptive_layouts: `screenOrientation` locked, `resizeableActivity="false"`,
+Manifest blockers apply to every row of T-Config_Orientation, T-Config_Combinations,
+T-Multi-Window_Functionality and Responsive_adaptive_layouts: `screenOrientation` locked, `resizeableActivity="false"`,
 `maxAspectRatio` / `minAspectRatio`. Below `targetSdkVersion` 36 each is a `fail`. From 36, large screens ignore the orientation and aspect locks, so those become `risk`
 (layouts untested at that size); `resizeableActivity="false"` stays a `fail`.
 
 Tier 3 rows judge whether the app survives the window changing (state, insets, no letterbox).
 Whether the layout makes good use of the space is Responsive_adaptive_layouts, not
-T-Config_Combinations: a phone layout that resizes cleanly passes T-Config_Combinations and fails
+T-Config_Orientation: a phone layout that resizes cleanly passes T-Config_Orientation and fails
 Responsive_adaptive_layouts.
 
 Scan in tier order and stop early: when a Tier 3 row fails, skip Tier 2 and Tier 1; when a Tier 2
@@ -65,9 +66,8 @@ row fails, skip Tier 1. Write "not scanned" for the skipped tiers. The layout ro
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
 | T-Config_Orientation | Video playback | player stretched (`scaleType="fitXY"`, resize mode FILL); orientation lock on the player activity | Media3 `PlayerView` / `AspectRatioFrameLayout` keeps the ratio; controls via `setUseController`; seek allowed |
-| T-Config_Orientation | PiP video | video app with no `supportsPictureInPicture` | `supportsPictureInPicture="true"`, `setAspectRatio`, `setAutoEnterEnabled` or `enterPictureInPictureMode` in `onUserLeaveHint`, UI hidden in `onPictureInPictureModeChanged` |
-| T-Config_State | Sound volume | audio on a non-media stream | `AudioAttributes` USAGE_MEDIA, `setVolumeControlStream(STREAM_MUSIC)`, `requestAudioFocus` |
-| T-Config_Combinations | Space use, resize, maximize, minimise, fullscreen | manifest blockers above; `finish()` or UI reset in `onStop`; cached `Display` size | state kept across config changes: `configChanges` with `screenSize|smallestScreenSize|screenLayout|orientation` and `onConfigurationChanged`, or `ViewModel` / `onSaveInstanceState`; `WindowSizeClass` or width qualifiers (`layout-w600dp`, `values-sw600dp`); insets handled (`setOnApplyWindowInsetsListener`) |
+| (extra) | Sound volume | audio on a non-media stream | `AudioAttributes` USAGE_MEDIA, `setVolumeControlStream(STREAM_MUSIC)`, `requestAudioFocus` |
+| T-Config_Orientation, T-Config_State | Space use, resize, maximize, minimise, fullscreen | manifest blockers above; `finish()` or UI reset in `onStop`; cached `Display` size | state kept across config changes: `configChanges` with `screenSize|smallestScreenSize|screenLayout|orientation` and `onConfigurationChanged`, or `ViewModel` / `onSaveInstanceState`; `WindowSizeClass` or width qualifiers (`layout-w600dp`, `values-sw600dp`); insets handled (`setOnApplyWindowInsetsListener`) |
 | T-Config_Combinations | Clamshell to tablet | `keyboard` / `uiMode` changes lose state; code assumes a physical keyboard | recreate keeps state, as above |
 | T-Multi-Window_Functionality | Multi-window | `resizeableActivity="false"`; `<layout minWidth>` wider than half a screen | default resizeable |
 | T-Multi-Window_Focus | Keeps running unfocused | playback, recording, animation or camera stopped in `onPause`, `onWindowFocusChanged(false)` or `onTopResumedActivityChanged(false)` | stops only in `onStop`; CameraX `bindToLifecycle` |
@@ -105,6 +105,7 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 
 | ID | Test point | Pass signal |
 |-|-|-|
+| T-Multitasking_PiP | PiP video | `supportsPictureInPicture="true"`, `setAspectRatio`, `setAutoEnterEnabled` or `enterPictureInPictureMode` in `onUserLeaveHint`, UI hidden in `onPictureInPictureModeChanged` |
 | T-Multitasking_PiP | Interactive PiP | `setActions(RemoteAction)` or `MediaSession`, `setSeamlessResizeEnabled` |
 | T-Multitasking_Split-Screen | Open links beside | `FLAG_ACTIVITY_LAUNCH_ADJACENT` with `FLAG_ACTIVITY_NEW_TASK` |
 | T-Multitasking_Attachments | Attachments in own window | `FLAG_ACTIVITY_MULTIPLE_TASK` + adjacent, or `documentLaunchMode` |
