@@ -37,6 +37,9 @@ const NO_ANSWER_YET =
   "No answer within a few seconds: the phone is offline, or asking whether to allow this computer (tap Allow). " +
   "codedroid_status waits longer and says which.";
 
+/** A phone that did not say whether it is free within the time a caller gave it. */
+const LATE_ANSWER = "It did not say in time whether it is free.";
+
 /** List methods, and the field of their result that holds the items. */
 const MERGED_LISTS = {
   "tools/list": "tools",
@@ -226,43 +229,50 @@ export class Phones {
    * from a CodeDroid too old to say or too busy to say in time. [meta] is the asking session's, so
    * `lease.yours` is its own. A phone with no link is connected, for up to statusWaitMs, unless it is
    * in [unlinked]: ids the server just said hold no link to it, so connecting through it would fail.
+   * [waitMs] bounds each phone's whole answer: one that has not said by then is online and `late`.
    */
-  async statuses(meta, { unlinked = new Set() } = {}) {
+  async statuses(meta, { unlinked = new Set(), waitMs } = {}) {
     return Promise.all(
-      this.sync().map(async (entry) => {
-        const { manager, pairing } = entry;
-        if (!manager.current && !pairing.serial && unlinked.has(String(deviceKey(pairing)))) {
-          return { entry, status: "offline", problem: NOT_LINKED };
-        }
-        try {
-          const client = await within(manager.getClient(), this._statusWaitMs);
-          if (!client) return { entry, status: "offline", problem: NO_ANSWER_YET };
-          let result;
-          try {
-            result = await client.request(
-              { method: "tools/call", params: { name: "device_info", arguments: {}, ...(meta ? { _meta: meta } : {}) } },
-              CallToolResultSchema,
-              { timeout: this._statusWaitMs },
-            );
-          } catch (e) {
-            // No answer: a dead link, or a phone too busy to answer in time. A ping tells which.
-            if (await manager.check()) return { entry, status: "online", problem: `It did not say whether it is free: ${e.message}` };
-            throw e;
-          }
-          manager.markAlive();
-          let info = {};
-          try {
-            info = JSON.parse(result.content?.[0]?.text ?? "{}") ?? {};
-          } catch (e) {
-            /* not JSON: a CodeDroid too old to say */
-          }
-          if (result.isError) return { entry, status: "online", problem: info.message ?? "device_info failed." };
-          return { entry, status: info.status ?? "online", ...(info.lease ? { lease: info.lease } : {}) };
-        } catch (e) {
-          return { entry, status: "offline", problem: e.message };
-        }
-      }),
+      this.sync().map(
+        async (entry) =>
+          (await within(this._status(entry, meta, unlinked), waitMs)) ?? { entry, status: "online", problem: LATE_ANSWER, late: true },
+      ),
     );
+  }
+
+  /** One phone's part of statuses. */
+  async _status(entry, meta, unlinked) {
+    const { manager, pairing } = entry;
+    if (!manager.current && !pairing.serial && unlinked.has(String(deviceKey(pairing)))) {
+      return { entry, status: "offline", problem: NOT_LINKED };
+    }
+    try {
+      const client = await within(manager.getClient(), this._statusWaitMs);
+      if (!client) return { entry, status: "offline", problem: NO_ANSWER_YET };
+      let result;
+      try {
+        result = await client.request(
+          { method: "tools/call", params: { name: "device_info", arguments: {}, ...(meta ? { _meta: meta } : {}) } },
+          CallToolResultSchema,
+          { timeout: this._statusWaitMs },
+        );
+      } catch (e) {
+        // No answer: a dead link, or a phone too busy to answer in time. A ping tells which.
+        if (await manager.check()) return { entry, status: "online", problem: `It did not say whether it is free: ${e.message}` };
+        throw e;
+      }
+      manager.markAlive();
+      let info = {};
+      try {
+        info = JSON.parse(result.content?.[0]?.text ?? "{}") ?? {};
+      } catch (e) {
+        /* not JSON: a CodeDroid too old to say */
+      }
+      if (result.isError) return { entry, status: "online", problem: info.message ?? "device_info failed." };
+      return { entry, status: info.status ?? "online", ...(info.lease ? { lease: info.lease } : {}) };
+    } catch (e) {
+      return { entry, status: "offline", problem: e.message };
+    }
   }
 
   /** The phone a request goes to: the one [device] names, or the only one paired. */

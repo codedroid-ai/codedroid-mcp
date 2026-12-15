@@ -187,9 +187,11 @@ Lovelace with 555-0100", "turn on dark theme in Settings"). It returns a `task_i
 
 Every failure is JSON with `error`, `message` and `hint`. Do what the hint says.
 
-- `in_use`: another agent or computer holds the phone. Use another one (`codedroid_devices`), or
-  wait and try again later. Never take it over: `force` is only for your own computer's other
-  agent that the hint says may be gone, and only when the user agrees.
+- `in_use`: another agent or computer holds the phone. You may still read it (`get_screen`,
+  `take_screenshot`, `device_info`), not act on it. Use another one (`codedroid_devices`), or
+  wait<!-- directory:omit --> (`claim_device` with `wait_s` waits for it to free)<!-- /directory:omit -->.
+  Never take it over: `force` is only for your own computer's other agent that the hint says may
+  be gone, and only when the user agrees.
 <!-- directory:omit -->
 - `busy`: CodeDroid's own agent is running a task. Wait with `get_task`, or `cancel_task` if it
   is yours.
@@ -209,14 +211,16 @@ Every failure is JSON with `error`, `message` and `hint`. Do what the hint says.
 
 Phones can be shared, like a device farm: other agents on this computer, coworkers' computers,
 CI. The phone keeps one job whole: your first action on a free phone holds it for you for 5 idle
-minutes, and every other caller gets `in_use` until you stop using it.
+minutes, and every other caller may look at it but gets `in_use` when it acts, until you stop
+using it.
 
 - For a job of more than a few steps (a test case, a flow, a bug repro), call `claim_device` first
   with a `purpose` ("checkout e2e, TC-04"), and `idle_minutes` if you will think or wait long
   between calls.<!-- directory:omit --> Local bridge, with several phones: `device` "any" takes whichever is
   available and says its id; pass that id on every call after.<!-- /directory:omit -->
 - Call `release_device` as soon as the job is done, so the next agent need not wait out the hold.
-  A session that ends lets go of its phones by itself.
+  A session that ends lets go of its phones by itself; a computer that disconnects loses its hold a
+  minute later.
 - The person at the phone can end any hold with Stop. If a call then answers `in_use` or "Stopped
   on the phone", the job was interrupted: tell the user, do not fight for the phone.
 

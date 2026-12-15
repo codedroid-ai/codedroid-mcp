@@ -799,12 +799,18 @@ keeps each job whole, so another caller's tap never lands in the middle of yours
   `idle_minutes`, 15 by default, up to 30). Every call by the holder renews it; a running task keeps
   it. `release_device` lets it go. An agent that never claims still gets a 5-minute hold from its
   first action on a free phone; reading the screen takes none.
-- **Everyone else** gets `in_use` on every call but `device_info`, `claim_device` and
-  `release_device`. The reply names the holder (for example "claude-code on ana-mbp"), its purpose,
-  and how long until it frees.
+- **Everyone else may look, not act.** Reads (`get_screen`, `take_screenshot`, `device_info`,
+  `list_apps`, `wait_for`, `get_task`, a screencast) pass, and neither take nor renew a hold. Any
+  acting call gets `in_use`: the reply names the holder (for example "claude-code on ana-mbp"), its
+  purpose, and how long until it frees, and the local bridge adds how to wait for it.
+- **Waiting.** `claim_device` with `wait_s` (up to 55) tries again every two seconds until the phone
+  frees or the time is up, then says how long it waited, answering within `wait_s` even when a phone
+  is slow to say; call it again to keep waiting. It works
+  with `device` "any" too.
 - **Status.** `codedroid_devices` lists each phone as `available`, `in_use` (with `lease`: `holder`,
-  `yours`, `purpose`, `held_s`, `idle_s`, `frees_in_s`) or `offline`. With several phones,
-  `claim_device` with `device` "any" takes whichever is available and says its id.
+  `yours`, `same_computer`, `purpose`, `held_s`, `idle_s`, `frees_in_s`, and `holder_disconnected`
+  while the holder's computer is away) or `offline`. With several phones, `claim_device` with
+  `device` "any" takes whichever is available and says its id.
 - **Who is who.** The holder is the computer, as the relay knows it from its login or pairing, and
   on the local bridge the agent session within it, so two agents on one computer are kept apart too.
   `force` takes a hold over from another session of the same computer only (an agent that crashed);
@@ -812,9 +818,14 @@ keeps each job whole, so another caller's tap never lands in the middle of yours
   computer itself: they run under its agents' holds but never renew, replace or release them, and a
   viewer left open never keeps a phone held.
 - **Letting go by itself.** A hold lapses after its idle time with no call. A client that ends its
-  session releases what it held. `flow run` claims a free phone for the run and releases it after.
-  On the phone, Stop on "... is using this device", or removing the computer in Settings > Computers,
-  ends the hold. Restarting the daemon keeps holds; restarting CodeDroid ends them.
+  session releases what it held (a release that fails is in the daemon log, never swallowed). A
+  computer whose last link to the phone drops (asleep, offline, the daemon gone) keeps its hold for
+  one minute, time to reconnect, then it lapses whatever idle time was left. `flow run` claims a
+  free phone for the run and releases it after; it refuses to start on a phone another command of
+  this computer (another `flow run` on the same token) or another computer holds, and runs under
+  an agent's hold of this computer only. On the phone, Stop on "... is using this device", or
+  removing the computer in Settings > Computers, ends the hold. Restarting the daemon keeps holds
+  for that minute; restarting CodeDroid ends them.
 
 A CodeDroid too old for claims shows `status: "online"`, and its calls are only serialized.
 
