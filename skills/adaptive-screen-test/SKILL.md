@@ -1,12 +1,12 @@
 ---
 name: adaptive-screen-test
-description: Quick large-screen smoke check of an Android app from its code - scan the manifest and source (or a decompiled APK) for the APIs that decide each large-screen test point, mark each pass, fail, risk or n/a, and say which adaptive tier the app reaches (Tier 3 ready, Tier 2 optimized, Tier 1 differentiated). Use when asked what large-screen or adaptive tier an app is on, for a quick tablet / foldable / desktop / ChromeOS readiness check, or before a full large-screen audit.
+description: Adaptive screen test of an Android app from its code, against Google's adaptive app quality guidelines (formerly large screen app quality) - scan the manifest and source (or a decompiled APK) for the APIs that decide each test point, mark each pass, fail, risk or n/a, and say which tier the app reaches (Tier 3 adaptive ready, Tier 2 adaptive optimized, Tier 1 adaptive differentiated). Use when asked what adaptive or large-screen tier an app is on, for a quick tablet / foldable / desktop / ChromeOS readiness check, or before a full adaptive audit on devices.
 ---
 
-# Large-screen smoke check
+# Adaptive screen test
 
-A code-only scan, minutes not hours: no device runs. It reads what decides each large-screen test
-point and gives the tier the app can reach. Behaviour the code cannot settle is a `risk`, not a pass;
+A code-only scan, minutes not hours: no device runs. It reads what decides each adaptive
+test point and gives the tier the app can reach. Behaviour the code cannot settle is a `risk`, not a pass;
 a full audit on a device settles those.
 
 ## 1. Get the code
@@ -56,7 +56,7 @@ T3-3 and fails LS-U1.
 Scan in tier order and stop early: when a T3 row fails, skip T2 and T1; when a T2 row fails, skip T1.
 Write "not scanned" for the skipped tiers. LS-U is always scanned.
 
-### Tier 3: large screen ready
+### Tier 3: adaptive ready
 
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
@@ -76,7 +76,7 @@ Write "not scanned" for the skipped tiers. LS-U is always scanned.
 | T3-11 | Stylus click / scroll | tool-type filtering outside a canvas | none |
 | T3-12 | Stylus input and drawing | `setAutoHandwritingEnabled(false)`; drawing app ignores `getHistoricalX`, `TOOL_TYPE_ERASER`, `getPressure` | handwriting left on; historical points, eraser, pressure, palm rejection (`FLAG_CANCELED`) |
 
-### Tier 2: large screen optimized
+### Tier 2: adaptive optimized
 
 T2-2 needs every small target, not the first one found. List each tappable element (`clickable`,
 `combinedClickable`, `toggleable`, `OnClickListener`, `android:onClick`) with its size: an explicit
@@ -97,7 +97,7 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 | T2-10 | Hover states | clickable views without ripple or `android:state_hovered` | `?selectableItemBackground`, `RippleDrawable`, Compose `hoverable` |
 | T2-11 | Esc key | search field with no `KEYCODE_ESCAPE` / Compose `Key.Escape` handling. A search field is any text field that searches or filters: `SearchView` / `SearchBar`, or a plain text field with a search icon, a query state or a search placeholder | Esc clears then unfocuses; dialogs close by default |
 
-### Tier 1: large screen differentiated
+### Tier 1: adaptive differentiated
 
 | ID | Test point | Pass signal |
 |-|-|-|
@@ -138,9 +138,9 @@ looks like a pass signal (WorkManager running app updates, not syncing user data
 
 ## 3. The tier
 
-- **Tier 3, large screen ready**: no `fail` in any T3 row.
-- **Tier 2, large screen optimized**: Tier 3 and no `fail` in any T2 row.
-- **Tier 1, large screen differentiated**: Tier 2 and every T1 row the app has a feature for passes.
+- **Tier 3, adaptive ready**: no `fail` in any T3 row.
+- **Tier 2, adaptive optimized**: Tier 3 and no `fail` in any T2 row.
+- **Tier 1, adaptive differentiated**: Tier 2 and every T1 row the app has a feature for passes.
 - **Not ready**: any T3 row fails.
 
 A `risk` does not lower the tier but goes in the answer: "Tier 2, with 4 risks a device run must
