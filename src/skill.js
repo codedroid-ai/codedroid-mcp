@@ -30,11 +30,11 @@ export const SKILLS = [
   "app-e2e-rerun",
   "app-e2e-bug",
   "app-e2e-maintain",
-  "large-screen-smoke",
+  "adaptive-screen-test",
 ];
 
 /** Skills earlier releases shipped and this one does not: an install removes its own old copies. */
-export const RETIRED_SKILLS = ["create-cujs", "create-tests"];
+export const RETIRED_SKILLS = ["create-cujs", "create-tests", "large-screen-smoke"];
 
 /**
  * Ours: every skill this package shipped carries its don't-force-stop-CodeDroid rule, naming the

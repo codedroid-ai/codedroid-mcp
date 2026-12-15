@@ -71,7 +71,7 @@ server gets them with `npx -y @codedroid/mcp skill install` (see [MCP configurat
 | `app-e2e-rerun` | Run some existing cases: by id, journey, feature, priority, the ones that failed last time, or the same cases on two builds. |
 | `app-e2e-bug` | Turn a reported bug into a case that fails on the current build and stays as a regression test. |
 | `app-e2e-maintain` | Update cases and journeys after the app changes, and list what nothing tests. |
-| `large-screen-smoke` | Check an app's large-screen readiness from its manifest and source. |
+| `adaptive-screen-test` | Check an app's large-screen readiness from its manifest and source. |
 
 The CLI checks what these skills write: see the [quality report](#quality-report-for-an-apps-e2e-folder)
 for an app's e2e folder.

@@ -80,8 +80,10 @@ try {
   };
   seed("create-cujs", "---\nname: create-cujs\ndescription: old\n---\nNever force-stop com.codedroid.agent.\n");
   fs.writeFileSync(path.join(upgraded, "create-cujs", "notes.md"), "the user's own file");
+  seed("large-screen-smoke", "---\nname: large-screen-smoke\ndescription: renamed\n---\nnever force-stop or uninstall com.codedroid.agent.\n");
   seed("my-skill", "---\nname: my-skill\ndescription: unrelated\n---\ncom.codedroid.agent\n");
   installSkills({ dir: upgraded });
+  assert.ok(!fs.existsSync(path.join(upgraded, "large-screen-smoke")), "a renamed skill's old copy is removed");
   assert.ok(!fs.existsSync(path.join(upgraded, "create-cujs", "SKILL.md")), "a retired skill of ours is removed");
   assert.ok(fs.existsSync(path.join(upgraded, "create-cujs", "notes.md")), "a file the package did not write stays");
   assert.ok(fs.existsSync(path.join(upgraded, "my-skill", "SKILL.md")), "other skills stay");

@@ -1,5 +1,5 @@
 ---
-name: large-screen-smoke
+name: adaptive-screen-test
 description: Quick large-screen smoke check of an Android app from its code - scan the manifest and source (or a decompiled APK) for the APIs that decide each large-screen test point, mark each pass, fail, risk or n/a, and say which adaptive tier the app reaches (Tier 3 ready, Tier 2 optimized, Tier 1 differentiated). Use when asked what large-screen or adaptive tier an app is on, for a quick tablet / foldable / desktop / ChromeOS readiness check, or before a full large-screen audit.
 ---
 
