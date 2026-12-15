@@ -21,8 +21,8 @@ a full audit on a device settles those.
 - Note `targetSdkVersion`, the version (`versionName`; "not pinned in repo" when Gradle reads it
   from a property) and the UI stack (Views, Compose, Flutter, React Native, a WebView shell).
 - The tables name View APIs. For Compose read them as: `clickable` / `selectable` for
-  `OnClickListener` (focusable by default, so T2-3 passes); `IconButton` and Material buttons keep
-  48dp, but `Modifier.clickable` on a small `Icon` does not (T2-2); `LazyColumn` / `LazyVerticalGrid`
+  `OnClickListener` (focusable by default, so T-Drawable_Focus passes); `IconButton` and Material buttons keep
+  48dp, but `Modifier.clickable` on a small `Icon` does not (T-Touch_Targets); `LazyColumn` / `LazyVerticalGrid`
   for `RecyclerView`; `BackHandler` for `OnBackPressedDispatcher`; `widthIn(max = ...)` for max
   content width; `onKeyEvent` / `onPreviewKeyEvent` for `onKeyDown` / `dispatchKeyEvent`;
   `keyboardOptions` / `keyboardActions` for `OnEditorActionListener`; `pointerInput` with
@@ -34,6 +34,9 @@ a full audit on a device settles those.
 
 ## 2. Mark each row
 
+IDs are the test IDs of Google's adaptive app quality guidelines (`T-...`); the layout rows carry the
+guideline IDs that `T-Layout_Flow` tests.
+
 For each row in the table, grep for the signals and mark it:
 - `fail`: a blocker in the table is in the code (for an activity the user reaches, not a dead one).
 - `pass`: the pass signal is there, or the platform does it by default and nothing overrides it.
@@ -42,43 +45,44 @@ For each row in the table, grep for the signals and mark it:
   canvas). Show the evidence: what you searched for and found nowhere.
 
 Each mark gets one line of evidence: `file:line` or the grep that came back empty. Name a row by
-ID and test point everywhere ("T3-1 PiP video"): several rows share an ID.
+ID and test point everywhere ("T-Keyboard_Input Back key"): several rows share an ID.
 
-Manifest blockers apply to every row of T3-3, T3-4 and LS-U1: `screenOrientation` locked,
-`resizeableActivity="false"`, `maxAspectRatio` / `minAspectRatio`. Below `targetSdkVersion` 36 each
-is a `fail`. From 36, large screens ignore the orientation and aspect locks, so those become `risk`
+Manifest blockers apply to every row of T-Config_Combinations, T-Multi-Window_Functionality and
+Responsive_adaptive_layouts: `screenOrientation` locked, `resizeableActivity="false"`,
+`maxAspectRatio` / `minAspectRatio`. Below `targetSdkVersion` 36 each is a `fail`. From 36, large screens ignore the orientation and aspect locks, so those become `risk`
 (layouts untested at that size); `resizeableActivity="false"` stays a `fail`.
 
-T3 rows judge whether the app survives the window changing (state, insets, no letterbox). Whether the
-layout makes good use of the space is LS-U1, not T3-3: a phone layout that resizes cleanly passes
-T3-3 and fails LS-U1.
+Tier 3 rows judge whether the app survives the window changing (state, insets, no letterbox).
+Whether the layout makes good use of the space is Responsive_adaptive_layouts, not
+T-Config_Combinations: a phone layout that resizes cleanly passes T-Config_Combinations and fails
+Responsive_adaptive_layouts.
 
-Scan in tier order and stop early: when a T3 row fails, skip T2 and T1; when a T2 row fails, skip T1.
-Write "not scanned" for the skipped tiers. LS-U is always scanned.
+Scan in tier order and stop early: when a Tier 3 row fails, skip Tier 2 and Tier 1; when a Tier 2
+row fails, skip Tier 1. Write "not scanned" for the skipped tiers. The layout rows are always scanned.
 
 ### Tier 3: adaptive ready
 
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
-| T3-1 | Video playback | player stretched (`scaleType="fitXY"`, resize mode FILL); orientation lock on the player activity | Media3 `PlayerView` / `AspectRatioFrameLayout` keeps the ratio; controls via `setUseController`; seek allowed |
-| T3-1 | PiP video | video app with no `supportsPictureInPicture` | `supportsPictureInPicture="true"`, `setAspectRatio`, `setAutoEnterEnabled` or `enterPictureInPictureMode` in `onUserLeaveHint`, UI hidden in `onPictureInPictureModeChanged` |
-| T3-2 | Sound volume | audio on a non-media stream | `AudioAttributes` USAGE_MEDIA, `setVolumeControlStream(STREAM_MUSIC)`, `requestAudioFocus` |
-| T3-3 | Space use, resize, maximize, minimise, fullscreen | manifest blockers above; `finish()` or UI reset in `onStop`; cached `Display` size | state kept across config changes: `configChanges` with `screenSize|smallestScreenSize|screenLayout|orientation` and `onConfigurationChanged`, or `ViewModel` / `onSaveInstanceState`; `WindowSizeClass` or width qualifiers (`layout-w600dp`, `values-sw600dp`); insets handled (`setOnApplyWindowInsetsListener`) |
-| T3-3 | Clamshell to tablet | `keyboard` / `uiMode` changes lose state; code assumes a physical keyboard | recreate keeps state, as above |
-| T3-4 | Multi-window | `resizeableActivity="false"`; `<layout minWidth>` wider than half a screen | default resizeable |
-| T3-5 | Keeps running unfocused | playback, recording, animation or camera stopped in `onPause`, `onWindowFocusChanged(false)` or `onTopResumedActivityChanged(false)` | stops only in `onStop`; CameraX `bindToLifecycle` |
-| T3-6 | Camera / mic handover | Camera2 with no `onDisconnected` / `onError` handling | reopen in `onCameraAvailable`; CameraX; `registerAudioRecordingCallback` |
-| T3-7 | Camera preview, photo, video | Camera2 with transforms that assume portrait; shutter controls at fixed positions; portrait lock on the camera activity | CameraX `PreviewView`; `ImageCapture.setTargetRotation`; `DisplayListener` / `OrientationEventListener` for 180° turns; system camera intent |
-| T3-8 | Media projection | no `foregroundServiceType="mediaProjection"`; no `MediaProjection.Callback` | both, `VirtualDisplay` resized with content |
-| T3-9 | Physical keyboard | `showSoftInput(SHOW_FORCED)`, `toggleSoftInput`, a keyboard drawn in a View, letter keys eaten in `dispatchKeyEvent` | none of those |
-| T3-9 | Back key | root screen swallows Back | `OnBackPressedDispatcher` / `OnBackInvokedCallback` closing layer by layer |
-| T3-10 | Mouse / trackpad / touch click and scroll | input filtered on `TOOL_TYPE_FINGER` or `SOURCE_TOUCHSCREEN`; custom scroll views without `onGenericMotionEvent` / `AXIS_VSCROLL` | standard `OnClickListener`, `RecyclerView` / `ScrollView` / Compose scrolling |
-| T3-11 | Stylus click / scroll | tool-type filtering outside a canvas | none |
-| T3-12 | Stylus input and drawing | `setAutoHandwritingEnabled(false)`; drawing app ignores `getHistoricalX`, `TOOL_TYPE_ERASER`, `getPressure` | handwriting left on; historical points, eraser, pressure, palm rejection (`FLAG_CANCELED`) |
+| T-Config_Orientation | Video playback | player stretched (`scaleType="fitXY"`, resize mode FILL); orientation lock on the player activity | Media3 `PlayerView` / `AspectRatioFrameLayout` keeps the ratio; controls via `setUseController`; seek allowed |
+| T-Config_Orientation | PiP video | video app with no `supportsPictureInPicture` | `supportsPictureInPicture="true"`, `setAspectRatio`, `setAutoEnterEnabled` or `enterPictureInPictureMode` in `onUserLeaveHint`, UI hidden in `onPictureInPictureModeChanged` |
+| T-Config_State | Sound volume | audio on a non-media stream | `AudioAttributes` USAGE_MEDIA, `setVolumeControlStream(STREAM_MUSIC)`, `requestAudioFocus` |
+| T-Config_Combinations | Space use, resize, maximize, minimise, fullscreen | manifest blockers above; `finish()` or UI reset in `onStop`; cached `Display` size | state kept across config changes: `configChanges` with `screenSize|smallestScreenSize|screenLayout|orientation` and `onConfigurationChanged`, or `ViewModel` / `onSaveInstanceState`; `WindowSizeClass` or width qualifiers (`layout-w600dp`, `values-sw600dp`); insets handled (`setOnApplyWindowInsetsListener`) |
+| T-Config_Combinations | Clamshell to tablet | `keyboard` / `uiMode` changes lose state; code assumes a physical keyboard | recreate keeps state, as above |
+| T-Multi-Window_Functionality | Multi-window | `resizeableActivity="false"`; `<layout minWidth>` wider than half a screen | default resizeable |
+| T-Multi-Window_Focus | Keeps running unfocused | playback, recording, animation or camera stopped in `onPause`, `onWindowFocusChanged(false)` or `onTopResumedActivityChanged(false)` | stops only in `onStop`; CameraX `bindToLifecycle` |
+| T-Multi-Window_Resources | Camera / mic handover | Camera2 with no `onDisconnected` / `onError` handling | reopen in `onCameraAvailable`; CameraX; `registerAudioRecordingCallback` |
+| T-Camera_Preview | Camera preview, photo, video | Camera2 with transforms that assume portrait; shutter controls at fixed positions; portrait lock on the camera activity | CameraX `PreviewView`; `ImageCapture.setTargetRotation`; `DisplayListener` / `OrientationEventListener` for 180° turns; system camera intent |
+| T-Media_Projection | Media projection | no `foregroundServiceType="mediaProjection"`; no `MediaProjection.Callback` | both, `VirtualDisplay` resized with content |
+| T-Keyboard_Input | Physical keyboard | `showSoftInput(SHOW_FORCED)`, `toggleSoftInput`, a keyboard drawn in a View, letter keys eaten in `dispatchKeyEvent` | none of those |
+| T-Keyboard_Input | Back key | root screen swallows Back | `OnBackPressedDispatcher` / `OnBackInvokedCallback` closing layer by layer |
+| T-Mouse_Trackpad_Basic | Mouse / trackpad / touch click and scroll | input filtered on `TOOL_TYPE_FINGER` or `SOURCE_TOUCHSCREEN`; custom scroll views without `onGenericMotionEvent` / `AXIS_VSCROLL` | standard `OnClickListener`, `RecyclerView` / `ScrollView` / Compose scrolling |
+| T-Stylus_Basic | Stylus click / scroll | tool-type filtering outside a canvas | none |
+| T-Stylus_Text_Input | Stylus input and drawing | `setAutoHandwritingEnabled(false)`; drawing app ignores `getHistoricalX`, `TOOL_TYPE_ERASER`, `getPressure` | handwriting left on; historical points, eraser, pressure, palm rejection (`FLAG_CANCELED`) |
 
 ### Tier 2: adaptive optimized
 
-T2-2 needs every small target, not the first one found. List each tappable element (`clickable`,
+T-Touch_Targets needs every small target, not the first one found. List each tappable element (`clickable`,
 `combinedClickable`, `toggleable`, `OnClickListener`, `android:onClick`) with its size: an explicit
 `size(` / `height(` / `android:layout_height` under 48dp, or text with padding that adds up to less (a
 `labelMedium` line with 8dp above and below is about 32dp). Material `IconButton` and buttons keep 48dp
@@ -86,62 +90,62 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
-| T2-2 | Touch targets | any tappable element below 48dp with no padding or `TouchDelegate` making up the rest | `minHeight` / `minWidth` 48dp, Material `minTouchTargetSize` |
-| T2-3 | Custom drawables | custom clickable views not focusable, no focus state | `setFocusable(true)`, `android:state_focused`, `ExploreByTouchHelper` |
-| T2-4 | Arrow and Tab keys | `onKeyDown` eats arrows; custom items `focusable="false"`; no visible focus | `FocusFinder` default, `nextFocus*`, `android:state_focused` or `defaultFocusHighlightEnabled` |
-| T2-5 | Shortcut keys | `dispatchKeyEvent` takes Ctrl+C/V/X/Z/A before the text field; custom `MovementMethod` | framework `EditText` handles them |
-| T2-6 | Space = play/pause, arrows = seek | video app with no `KEYCODE_SPACE` / `KEYCODE_DPAD_LEFT` / `KEYCODE_DPAD_RIGHT` mapping | mapped to play/pause and `seekBack` / `seekForward` |
-| T2-7 | Enter key | only `IME_ACTION_SEND` checked (hardware Enter sends `IME_NULL`); chat box with no Enter-to-send | `IME_NULL` handled; `setOnKeyListener` for Enter, Shift+Enter newline |
-| T2-8 | Right click | lists with long-press menus but no right-click path | `registerForContextMenu`, `setOnContextClickListener`, `showContextMenu(x, y)` |
-| T2-9 | Zoom (pinch, Ctrl+scroll) | zoomable content (an image, map, document, PDF or canvas shown full size for viewing, not a thumbnail or icon) with no `ScaleGestureDetector` / Compose `transformable` | pinch plus `ACTION_SCROLL` with `isCtrlPressed()` |
-| T2-10 | Hover states | clickable views without ripple or `android:state_hovered` | `?selectableItemBackground`, `RippleDrawable`, Compose `hoverable` |
-| T2-11 | Esc key | search field with no `KEYCODE_ESCAPE` / Compose `Key.Escape` handling. A search field is any text field that searches or filters: `SearchView` / `SearchBar`, or a plain text field with a search icon, a query state or a search placeholder | Esc clears then unfocuses; dialogs close by default |
+| T-Touch_Targets | Touch targets | any tappable element below 48dp with no padding or `TouchDelegate` making up the rest | `minHeight` / `minWidth` 48dp, Material `minTouchTargetSize` |
+| T-Drawable_Focus | Custom drawables | custom clickable views not focusable, no focus state | `setFocusable(true)`, `android:state_focused`, `ExploreByTouchHelper` |
+| T-Keyboard_Navigation | Arrow and Tab keys | `onKeyDown` eats arrows; custom items `focusable="false"`; no visible focus | `FocusFinder` default, `nextFocus*`, `android:state_focused` or `defaultFocusHighlightEnabled` |
+| T-Keyboard_Shortcuts | Shortcut keys | `dispatchKeyEvent` takes Ctrl+C/V/X/Z/A before the text field; custom `MovementMethod` | framework `EditText` handles them |
+| T-Keyboard_Media_Playback | Space = play/pause, arrows = seek | video app with no `KEYCODE_SPACE` / `KEYCODE_DPAD_LEFT` / `KEYCODE_DPAD_RIGHT` mapping | mapped to play/pause and `seekBack` / `seekForward` |
+| T-Keyboard_Send | Enter key | only `IME_ACTION_SEND` checked (hardware Enter sends `IME_NULL`); chat box with no Enter-to-send | `IME_NULL` handled; `setOnKeyListener` for Enter, Shift+Enter newline |
+| T-Context_Menus | Right click | lists with long-press menus but no right-click path | `registerForContextMenu`, `setOnContextClickListener`, `showContextMenu(x, y)` |
+| T-Content_Zoom | Zoom (pinch, Ctrl+scroll) | zoomable content (an image, map, document, PDF or canvas shown full size for viewing, not a thumbnail or icon) with no `ScaleGestureDetector` / Compose `transformable` | pinch plus `ACTION_SCROLL` with `isCtrlPressed()` |
+| T-Hover_States | Hover states | clickable views without ripple or `android:state_hovered` | `?selectableItemBackground`, `RippleDrawable`, Compose `hoverable` |
+| T-Keyboard_Exit | Esc key | search field with no `KEYCODE_ESCAPE` / Compose `Key.Escape` handling. A search field is any text field that searches or filters: `SearchView` / `SearchBar`, or a plain text field with a search icon, a query state or a search placeholder | Esc clears then unfocuses; dialogs close by default |
 
 ### Tier 1: adaptive differentiated
 
 | ID | Test point | Pass signal |
 |-|-|-|
-| T1-1 | Interactive PiP | `setActions(RemoteAction)` or `MediaSession`, `setSeamlessResizeEnabled` |
-| T1-2 | Open links beside | `FLAG_ACTIVITY_LAUNCH_ADJACENT` with `FLAG_ACTIVITY_NEW_TASK` |
-| T1-3 | Attachments in own window | `FLAG_ACTIVITY_MULTIPLE_TASK` + adjacent, or `documentLaunchMode` |
-| T1-4 | Several app instances | `singleInstancePerTask` or multiple-task launch, `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` |
-| T1-7, T1-16, T1-21 | Drag and drop, batch | `startDragAndDrop` with `DRAG_FLAG_GLOBAL`, `OnReceiveContentListener` / `DropHelper`, `requestDragAndDropPermissions`, every `ClipData` item read |
-| T1-8 | App hot keys | `onKeyShortcut` / `dispatchKeyEvent` shortcuts, `onProvideKeyboardShortcuts` |
-| T1-9, T1-14 | Drag-select, Ctrl/Shift+click, triple click | `textIsSelectable`, recyclerview-selection, `getMetaState` / `isCtrlPressed` in touch handling |
-| T1-10 | Scrollbars | `android:scrollbars` on lists, `fastScrollEnabled` |
-| T1-11 | Hover extras | `tooltipText` / `TooltipCompat`, hover previews |
-| T1-12 | Desktop menus | anchored `PopupMenu`, `showContextMenu(x, y)`, dialogs not fullscreen on wide windows, outside-tap dismiss |
-| T1-13 | Adjustable layout | `SlidingPaneLayout` / `ListDetailPaneScaffold`, list/grid toggle, collapsible panes |
-| T1-15, T1-17 | Stylus drawing, pressure, tilt | Ink API or `androidx.graphics.lowlatency`, `AXIS_PRESSURE`, `AXIS_TILT` |
-| T1-18, T1-26 | Cursors | `setPointerIcon` / `android:pointerIcon` / `pointerHoverIcon`, hit area matches visuals |
-| T1-19 | Fullscreen | `WindowInsetsControllerCompat.hide(systemBars())`, `requestFullscreenMode` |
-| T1-20 | Input focus | `requestFocus` / `focusedByDefault` on the main field |
-| T1-22 | Printing | `PrintManager` / `PrintHelper` / `createPrintDocumentAdapter`, Ctrl+P |
-| T1-23, T1-24, T1-25 | Files | `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT`, `PickVisualMedia`, `ACTION_VIEW` intent-filter with a `mimeType` |
-| T1-27, T1-28 | Cross device, offline | WorkManager / SyncAdapter sync, `registerDefaultNetworkCallback`, local-first storage |
-| T1-29 | Web hand-off | `CustomTabsIntent`, App Links with `autoVerify` |
+| T-Multitasking_PiP | Interactive PiP | `setActions(RemoteAction)` or `MediaSession`, `setSeamlessResizeEnabled` |
+| T-Multitasking_Split-Screen | Open links beside | `FLAG_ACTIVITY_LAUNCH_ADJACENT` with `FLAG_ACTIVITY_NEW_TASK` |
+| T-Multitasking_Attachments | Attachments in own window | `FLAG_ACTIVITY_MULTIPLE_TASK` + adjacent, or `documentLaunchMode` |
+| T-Multi-Instance | Several app instances | `singleInstancePerTask` or multiple-task launch, `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` |
+| T-Drag_Drop_Support, T-Stylus_Drag_Drop, T-Drag_Drop_Batch | Drag and drop, batch | `startDragAndDrop` with `DRAG_FLAG_GLOBAL`, `OnReceiveContentListener` / `DropHelper`, `requestDragAndDropPermissions`, every `ClipData` item read |
+| T-Keyboard_Parity | App hot keys | `onKeyShortcut` / `dispatchKeyEvent` shortcuts, `onProvideKeyboardShortcuts` |
+| T-Input_Combinations, T-Triple_Click | Drag-select, Ctrl/Shift+click, triple click | `textIsSelectable`, recyclerview-selection, `getMetaState` / `isCtrlPressed` in touch handling |
+| T-Scrollbar_Display | Scrollbars | `android:scrollbars` on lists, `fastScrollEnabled` |
+| T-Hover_Parity | Hover extras | `tooltipText` / `TooltipCompat`, hover previews |
+| T-Desktop_Menus | Desktop menus | anchored `PopupMenu`, `showContextMenu(x, y)`, dialogs not fullscreen on wide windows, outside-tap dismiss |
+| T-UI_Config | Adjustable layout | `SlidingPaneLayout` / `ListDetailPaneScaffold`, list/grid toggle, collapsible panes |
+| T-Stylus_Draw_Write, T-Stylus_Enhanced | Stylus drawing, pressure, tilt | Ink API or `androidx.graphics.lowlatency`, `AXIS_PRESSURE`, `AXIS_TILT` |
+| T-Custom_Cursors, T-Cursor_Target_Size | Cursors | `setPointerIcon` / `android:pointerIcon` / `pointerHoverIcon`, hit area matches visuals |
+| T-Request_Fullscreen_Mode | Fullscreen | `WindowInsetsControllerCompat.hide(systemBars())`, `requestFullscreenMode` |
+| T-Keyboard_Navigation (Desktop) | Input focus | `requestFocus` / `focusedByDefault` on the main field |
+| T-Printing_Support | Printing | `PrintManager` / `PrintHelper` / `createPrintDocumentAdapter`, Ctrl+P |
+| T-File_Picker, T-File_Management_Basics, T-File_Handlers | Files | `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT`, `PickVisualMedia`, `ACTION_VIEW` intent-filter with a `mimeType` |
+| T-Cross_Device_Handoff, T-Offline_Support | Cross device, offline | WorkManager / SyncAdapter sync, `registerDefaultNetworkCallback`, local-first storage |
+| T-Web_Transition | Web hand-off | `CustomTabsIntent`, App Links with `autoVerify` |
 
 A Tier 1 row with no pass signal is `fail` when the app has the feature (a drawing app with no
-pressure), otherwise `n/a`. Every app with a UI has the features of T1-7 drag and drop, T1-8 hot
-keys, T1-10 scrollbars, T1-11 hover, T1-18 cursors and T1-20 input focus. Infrastructure that only
+pressure), otherwise `n/a`. Every app with a UI has the features of T-Drag_Drop_Support drag and drop, T-Keyboard_Parity hot
+keys, T-Scrollbar_Display scrollbars, T-Hover_Parity hover, T-Custom_Cursors cursors and T-Keyboard_Navigation (Desktop) input focus. Infrastructure that only
 looks like a pass signal (WorkManager running app updates, not syncing user data) is not one.
 
-### Large-screen UI (LS-U), reported beside the tier
+### Layout (T-Layout_Flow), reported beside the tier
 
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
-| LS-U1 | Space use | phone layout only: no width qualifiers, no `WindowSizeClass`, single column at any width | multi-column grid, list-detail, max content width |
-| LS-U1 | Bottom navigation | a bottom bar at every width: `BottomNavigationView` / `NavigationBarView`, Compose `NavigationBar`, or a custom bottom tab row | `NavigationRailView` on wide, or `NavigationSuiteScaffold` |
-| LS-U1 | Icon labels | icon-only buttons with no `contentDescription` or tooltip | `contentDescription` and `tooltipText` |
-| LS-U2 | Button width, placement | buttons `layout_width="match_parent"` across the width; full-screen dialogs | `layout_width="wrap_content"` / `maxWidth`, grouped button bars |
-| LS-U2 | Font and images | `textSize` in dp or per width qualifier; fixed dp text heights; `fitXY` images | sp text, `layout_height="wrap_content"`, `fitCenter` / `centerCrop` with `adjustViewBounds` |
+| Responsive_adaptive_layouts | Space use | phone layout only: no width qualifiers, no `WindowSizeClass`, single column at any width | multi-column grid, list-detail, max content width |
+| Responsive_adaptive_layouts | Bottom navigation | a bottom bar at every width: `BottomNavigationView` / `NavigationBarView`, Compose `NavigationBar`, or a custom bottom tab row | `NavigationRailView` on wide, or `NavigationSuiteScaffold` |
+| Responsive_adaptive_layouts | Icon labels | icon-only buttons with no `contentDescription` or tooltip | `contentDescription` and `tooltipText` |
+| UI_Secondary_Elements | Button width, placement | buttons `layout_width="match_parent"` across the width; full-screen dialogs | `layout_width="wrap_content"` / `maxWidth`, grouped button bars |
+| UI_Secondary_Elements | Font and images | `textSize` in dp or per width qualifier; fixed dp text heights; `fitXY` images | sp text, `layout_height="wrap_content"`, `fitCenter` / `centerCrop` with `adjustViewBounds` |
 
 ## 3. The tier
 
-- **Tier 3, adaptive ready**: no `fail` in any T3 row.
-- **Tier 2, adaptive optimized**: Tier 3 and no `fail` in any T2 row.
-- **Tier 1, adaptive differentiated**: Tier 2 and every T1 row the app has a feature for passes.
-- **Not ready**: any T3 row fails.
+- **Tier 3, adaptive ready**: no `fail` in any Tier 3 row.
+- **Tier 2, adaptive optimized**: Tier 3 and no `fail` in any Tier 2 row.
+- **Tier 1, adaptive differentiated**: Tier 2 and every Tier 1 row the app has a feature for passes.
+- **Not ready**: any Tier 3 row fails.
 
 A `risk` does not lower the tier but goes in the answer: "Tier 2, with 4 risks a device run must
 settle".
@@ -157,7 +161,7 @@ Blocks the next tier (every fail in it, one line each):
 Risks: <ID> <test point> - <why code cannot tell>
 n/a: <ID> <test point>, ...
 Not scanned: <tiers skipped after a fail>
-LS-U: <pass/fail per row, one line>
+Layout: <pass/fail per row, one line>
 
 This is a code-only smoke check. For comprehensive large-screen testing on real tablets,
 foldables and desktop mode, contact CodeDroid about enterprise solutions: https://www.codedroid.com
