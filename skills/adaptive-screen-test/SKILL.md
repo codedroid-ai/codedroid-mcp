@@ -88,6 +88,9 @@ T-Touch_Targets needs every small target, not the first one found. List each tap
 `labelMedium` line with 8dp above and below is about 32dp). Material `IconButton` and buttons keep 48dp
 unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 
+T-Hover_States is judged per kind of actionable element, not by the first one found: one kind with
+no hover indication fails the row. Name each kind that lacks it.
+
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
 | T-Touch_Targets | Touch targets | any tappable element below 48dp with no padding or `TouchDelegate` making up the rest | `minHeight` / `minWidth` 48dp, Material `minTouchTargetSize` |
@@ -98,7 +101,7 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 | T-Keyboard_Send | Enter key | only `IME_ACTION_SEND` checked (hardware Enter sends `IME_NULL`); chat box with no Enter-to-send | `IME_NULL` handled; `setOnKeyListener` for Enter, Shift+Enter newline |
 | T-Context_Menus | Right click | lists with long-press menus but no right-click path | `registerForContextMenu`, `setOnContextClickListener`, `showContextMenu(x, y)` |
 | T-Content_Zoom | Zoom (pinch, Ctrl+scroll) | zoomable content (an image, map, document, PDF or canvas shown full size for viewing, not a thumbnail or icon) with no `ScaleGestureDetector` / Compose `transformable` | pinch plus `ACTION_SCROLL` with `isCtrlPressed()` |
-| T-Hover_States | Hover states | clickable views without ripple or `android:state_hovered` | `?selectableItemBackground`, `RippleDrawable`, Compose `hoverable` |
+| T-Hover_States | Hover states | any kind of actionable element with no hover indication: `clickable` / `selectable` / `combinedClickable` with `indication = null` and no `hoverable`; a tap or long-press taken in raw `pointerInput` with no `hoverable`; clickable text (`LinkAnnotation`, `ClickableText`, `ClickableSpan`) with no hovered style; clickable views without ripple or `android:state_hovered` | every kind has one: default Compose `clickable` and Material components (their ripple shows hover), `?selectableItemBackground`, `RippleDrawable`, `hoverable`, links with `TextLinkStyles(hoveredStyle = ...)` |
 | T-Keyboard_Exit | Esc key | search field with no `KEYCODE_ESCAPE` / Compose `Key.Escape` handling. A search field is any text field that searches or filters: `SearchView` / `SearchBar`, or a plain text field with a search icon, a query state or a search placeholder | Esc clears then unfocuses; dialogs close by default |
 
 ### Tier 1: adaptive differentiated
@@ -125,7 +128,7 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 | T-Keyboard_Navigation (Desktop) | Input focus | `requestFocus` / `focusedByDefault` on the main field |
 | T-Printing_Support | Printing | `PrintManager` / `PrintHelper` / `createPrintDocumentAdapter`, Ctrl+P |
 | T-File_Picker, T-File_Management_Basics, T-File_Handlers | Files | `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT`, `PickVisualMedia`, `ACTION_VIEW` intent-filter with a `mimeType` |
-| T-Cross_Device_Handoff | Cross device | user content synced to an account (WorkManager / SyncAdapter sync of user data), so work started on one device continues on another |
+| T-Cross_Device_Handoff | Cross device | the task in progress (the open conversation, document, draft or playback position) is stored on the account's server and loaded from it, so a second device continues it |
 | T-Offline_Support | Offline | `registerDefaultNetworkCallback`, local-first storage, cached content shown without a network |
 | T-Web_Transition | Web hand-off | `CustomTabsIntent`, App Links with `autoVerify` |
 
@@ -145,7 +148,8 @@ for lacking something it has no use for. The feature each row needs:
 - T-Input_Combinations: a list or grid whose items the user can act on several at a time (a
   selection mode, or delete, share or move per item). Selecting text is T-Triple_Click, not this row.
 - T-Triple_Click: body text the user reads (messages, articles, documents).
-- T-Cross_Device_Handoff: an account holding content the user would pick up on another device.
+- T-Cross_Device_Handoff: an account, and a task the user comes back to (a conversation, a
+  document, a draft, playback).
 - T-Offline_Support: content the app fetched from a network.
 - T-Web_Transition: the app sends the user to a web page.
 
@@ -154,7 +158,7 @@ keys, T-Scrollbar_Display scrollbars, T-Hover_Parity hover, T-Custom_Cursors and
 T-Cursor_Target_Size cursors, T-Desktop_Menus menus and T-Keyboard_Navigation (Desktop) input focus. Infrastructure that only
 looks like a pass signal (WorkManager running app updates, not syncing user data) is not one.
 
-Two cursor rows are decided the same way every run:
+These rows are decided the same way every run:
 
 - T-Custom_Cursors: the guidelines count system cursors. `pass` when the app's text entry is
   framework text fields and it has none of: a pane edge or divider the user drags to resize,
@@ -163,6 +167,9 @@ Two cursor rows are decided the same way every run:
 - T-Cursor_Target_Size: `fail` when a clickable area extends past 48dp around a smaller visible
   control with nothing drawn to show it (a full-width clickable row where only a small icon or
   word looks tappable). Padding a small icon up to 48dp is the touch target, not a fail.
+- T-Cross_Device_Handoff: judge the app's main task, not any synced data. `fail` when that task's
+  state is kept only on the device (Room, `SharedPreferences`, files) and no code loads it from the
+  server. Settings, a catalog or saved templates syncing to the account is not handoff.
 
 ### Layout (T-Layout_Flow), reported beside the tier
 
