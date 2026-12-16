@@ -123,12 +123,30 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 | T-Keyboard_Navigation (Desktop) | Input focus | `requestFocus` / `focusedByDefault` on the main field |
 | T-Printing_Support | Printing | `PrintManager` / `PrintHelper` / `createPrintDocumentAdapter`, Ctrl+P |
 | T-File_Picker, T-File_Management_Basics, T-File_Handlers | Files | `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT`, `PickVisualMedia`, `ACTION_VIEW` intent-filter with a `mimeType` |
-| T-Cross_Device_Handoff, T-Offline_Support | Cross device, offline | WorkManager / SyncAdapter sync, `registerDefaultNetworkCallback`, local-first storage |
+| T-Cross_Device_Handoff | Cross device | user content synced to an account (WorkManager / SyncAdapter sync of user data), so work started on one device continues on another |
+| T-Offline_Support | Offline | `registerDefaultNetworkCallback`, local-first storage, cached content shown without a network |
 | T-Web_Transition | Web hand-off | `CustomTabsIntent`, App Links with `autoVerify` |
 
-A Tier 1 row with no pass signal is `fail` when the app has the feature (a drawing app with no
-pressure), otherwise `n/a`. Every app with a UI has the features of T-Drag_Drop_Support drag and drop, T-Keyboard_Parity hot
-keys, T-Scrollbar_Display scrollbars, T-Hover_Parity hover, T-Custom_Cursors cursors and T-Keyboard_Navigation (Desktop) input focus. Infrastructure that only
+A Tier 1 row with no pass signal is `fail` only when the app has the feature the row is about;
+otherwise it is `n/a`, with the search that found no such feature as evidence. Do not fail an app
+for lacking something it has no use for. The feature each row needs:
+
+- T-Multitasking_PiP: video or calls the app plays itself.
+- T-Multitasking_Split-Screen, T-Multitasking_Attachments: the app opens links or attachments.
+- T-Multi-Instance: documents, conversations or pages a user would put side by side.
+- T-Stylus_Draw_Write, T-Stylus_Enhanced: a drawing or handwriting canvas.
+- T-UI_Config: a list with a detail view, or content a user would want as list or grid.
+- T-Request_Fullscreen_Mode: immersive content (video, a game, a reader, a presentation).
+- T-Printing_Support: documents, photos, tickets or receipts, things a user prints.
+- T-File_Picker, T-File_Management_Basics, T-File_Handlers: the app creates, opens or saves
+  the user's files. Mark each ID on its own evidence when they differ.
+- T-Cross_Device_Handoff: an account holding content the user would pick up on another device.
+- T-Offline_Support: content the app fetched from a network.
+- T-Web_Transition: the app sends the user to a web page.
+
+Every app with a UI has the features of T-Drag_Drop_Support drag and drop, T-Keyboard_Parity hot
+keys, T-Scrollbar_Display scrollbars, T-Hover_Parity hover, T-Custom_Cursors cursors,
+T-Desktop_Menus menus and T-Keyboard_Navigation (Desktop) input focus. Infrastructure that only
 looks like a pass signal (WorkManager running app updates, not syncing user data) is not one.
 
 ### Layout (T-Layout_Flow), reported beside the tier
