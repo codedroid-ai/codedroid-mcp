@@ -112,13 +112,15 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 | T-Multi-Instance | Several app instances | `singleInstancePerTask` or multiple-task launch, `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` |
 | T-Drag_Drop_Support, T-Stylus_Drag_Drop, T-Drag_Drop_Batch | Drag and drop, batch | `startDragAndDrop` with `DRAG_FLAG_GLOBAL`, `OnReceiveContentListener` / `DropHelper`, `requestDragAndDropPermissions`, every `ClipData` item read |
 | T-Keyboard_Parity | App hot keys | `onKeyShortcut` / `dispatchKeyEvent` shortcuts, `onProvideKeyboardShortcuts` |
-| T-Input_Combinations, T-Triple_Click | Drag-select, Ctrl/Shift+click, triple click | `textIsSelectable`, recyclerview-selection, `getMetaState` / `isCtrlPressed` in touch handling |
+| T-Input_Combinations | Ctrl/Shift+click selects several items | recyclerview-selection, `getMetaState` / `isCtrlPressed` / `isShiftPressed` or Compose `isCtrlPressed` / `isShiftPressed` in the click handling of list items |
+| T-Triple_Click | Triple click selects a line or paragraph | body text is selectable through the framework: `textIsSelectable`, `EditText`, Compose `SelectionContainer` / `BasicTextField` |
 | T-Scrollbar_Display | Scrollbars | `android:scrollbars` on lists, `fastScrollEnabled` |
 | T-Hover_Parity | Hover extras | `tooltipText` / `TooltipCompat`, hover previews |
 | T-Desktop_Menus | Desktop menus | anchored `PopupMenu`, `showContextMenu(x, y)`, dialogs not fullscreen on wide windows, outside-tap dismiss |
 | T-UI_Config | Adjustable layout | `SlidingPaneLayout` / `ListDetailPaneScaffold`, list/grid toggle, collapsible panes |
 | T-Stylus_Draw_Write, T-Stylus_Enhanced | Stylus drawing, pressure, tilt | Ink API or `androidx.graphics.lowlatency`, `AXIS_PRESSURE`, `AXIS_TILT` |
-| T-Custom_Cursors, T-Cursor_Target_Size | Cursors | `setPointerIcon` / `android:pointerIcon` / `pointerHoverIcon`, hit area matches visuals |
+| T-Custom_Cursors | Cursors | framework text fields (the platform shows the I-beam); `setPointerIcon` / `android:pointerIcon` / `pointerHoverIcon` on the content listed below |
+| T-Cursor_Target_Size | Pointer target matches the visual | clickable area is the visible control, or pads it up to the 48dp touch target |
 | T-Request_Fullscreen_Mode | Fullscreen | `WindowInsetsControllerCompat.hide(systemBars())`, `requestFullscreenMode` |
 | T-Keyboard_Navigation (Desktop) | Input focus | `requestFocus` / `focusedByDefault` on the main field |
 | T-Printing_Support | Printing | `PrintManager` / `PrintHelper` / `createPrintDocumentAdapter`, Ctrl+P |
@@ -140,14 +142,27 @@ for lacking something it has no use for. The feature each row needs:
 - T-Printing_Support: documents, photos, tickets or receipts, things a user prints.
 - T-File_Picker, T-File_Management_Basics, T-File_Handlers: the app creates, opens or saves
   the user's files. Mark each ID on its own evidence when they differ.
+- T-Input_Combinations: a list or grid whose items the user can act on several at a time (a
+  selection mode, or delete, share or move per item). Selecting text is T-Triple_Click, not this row.
+- T-Triple_Click: body text the user reads (messages, articles, documents).
 - T-Cross_Device_Handoff: an account holding content the user would pick up on another device.
 - T-Offline_Support: content the app fetched from a network.
 - T-Web_Transition: the app sends the user to a web page.
 
 Every app with a UI has the features of T-Drag_Drop_Support drag and drop, T-Keyboard_Parity hot
-keys, T-Scrollbar_Display scrollbars, T-Hover_Parity hover, T-Custom_Cursors cursors,
-T-Desktop_Menus menus and T-Keyboard_Navigation (Desktop) input focus. Infrastructure that only
+keys, T-Scrollbar_Display scrollbars, T-Hover_Parity hover, T-Custom_Cursors and
+T-Cursor_Target_Size cursors, T-Desktop_Menus menus and T-Keyboard_Navigation (Desktop) input focus. Infrastructure that only
 looks like a pass signal (WorkManager running app updates, not syncing user data) is not one.
+
+Two cursor rows are decided the same way every run:
+
+- T-Custom_Cursors: the guidelines count system cursors. `pass` when the app's text entry is
+  framework text fields and it has none of: a pane edge or divider the user drags to resize,
+  content that zooms (it has pinch or `transformable`), a drawing canvas. `fail` when it has one of
+  those with no pointer icon set on it, or draws its own text input.
+- T-Cursor_Target_Size: `fail` when a clickable area extends past 48dp around a smaller visible
+  control with nothing drawn to show it (a full-width clickable row where only a small icon or
+  word looks tappable). Padding a small icon up to 48dp is the touch target, not a fail.
 
 ### Layout (T-Layout_Flow), reported beside the tier
 
