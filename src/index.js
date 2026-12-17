@@ -122,6 +122,9 @@ Usage:
                                     Record what one app-e2e step cost (wall time, Claude tokens
                                     and estimated $, tool calls) in usage.jsonl in the e2e folder
                                     and the day's reports/<date>/usage.json
+  codedroid-mcp adaptive report <result.json> [out.html]
+                                    Write the adaptive-screen-test result as an HTML page
+                                    (default: beside the JSON, same name)
   codedroid-mcp flow run <file>     Replay a Maestro flow on the phone with no model in the loop
                                     (--device=<phone>, --env=KEY=VALUE, --screenshots=<dir>);
                                     exit 1 when a step fails. Run it from the project.
@@ -339,6 +342,18 @@ async function main() {
       ? (await import("./e2e-report.js")).runE2eReport({ dir: args._[2] ?? "e2e", check: !!args.check })
       : due ? (await import("./e2e-verdicts.js")).listDue({ dir: args._[2] ?? "e2e" })
       : (await import("./e2e-verdicts.js")).recordVerdicts({ file: args._[2], dir: args._[3] ?? "e2e" });
+    process.stdout.write(lines.join("\n") + "\n");
+    process.exitCode = code;
+    return;
+  }
+
+  if (command === "adaptive") {
+    if (args._[1] !== "report" || args._.length < 3 || args._.length > 4 || process.argv.slice(2).some((a) => a.startsWith("-"))) {
+      process.stderr.write("Usage: codedroid-mcp adaptive report <result.json> [out.html]\n");
+      process.exitCode = 2;
+      return;
+    }
+    const { code, lines } = (await import("./adaptive-html.js")).runAdaptiveReport({ file: args._[2], out: args._[3] });
     process.stdout.write(lines.join("\n") + "\n");
     process.exitCode = code;
     return;
