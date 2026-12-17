@@ -8,7 +8,7 @@ import { readE2e } from "./e2e-model.js";
 import { modes, pct, quality } from "./e2e-quality.js";
 import { CSS } from "./e2e-html-style.js";
 import { esc, inline, md, RULE } from "./e2e-markdown.js";
-import { splitCells } from "./e2e-model.js";
+import { linesOf, splitCells } from "./e2e-model.js";
 import { duration, tokenSum } from "./e2e-usage.js";
 
 const PRD = "PRD.html", CUJS = "CUJs.html", TCS = "TESTCASES.html", QUAL = "QUALITY.html";
@@ -181,18 +181,19 @@ const SHOT_HTML = /<a\s[^>]*>\s*<img\s[^>]*>\s*<\/a>|<img\s[^>]*>/gi;
 const noShots = (t) => t.replace(SHOT_HTML, "").replace(/[ \t]{2,}/g, " ").trim();
 /** REPORT.md split for the report page: { rows: Map(id -> { title, notes, extra: [[column, cell]] }), device, prose (the text without its Case/Result table) }. */
 function reportParts(text) {
-  const lines = text.split("\n");
+  const lines = linesOf(text); // fenced lines left out, as the model reads the results table
   const rows = new Map();
-  let start = -1, end = -1;
+  const drop = new Set(); // line numbers of the Case/Result table
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].trim().startsWith("|")) continue;
-    const head = splitCells(lines[i]);
-    if (head[0] !== "Case" || head[1] !== "Result" || !RULE.test(lines[i + 1] ?? "")) continue;
+    if (!lines[i].t.trim().startsWith("|")) continue;
+    const head = splitCells(lines[i].t);
+    if (head[0] !== "Case" || head[1] !== "Result" || !RULE.test(lines[i + 1]?.t ?? "")) continue;
     const col = (name) => head.indexOf(name);
     const known = ["Case", "Result", "Priority", "Title", "Notes"];
-    start = i;
-    for (end = i + 2; end < lines.length && lines[end].trim().startsWith("|"); end++) {
-      const cells = splitCells(lines[end]);
+    drop.add(lines[i].n).add(lines[i + 1].n);
+    for (let j = i + 2; j < lines.length && lines[j].t.trim().startsWith("|"); j++) {
+      drop.add(lines[j].n);
+      const cells = splitCells(lines[j].t);
       const cell = (name) => (col(name) >= 0 ? noShots(cells[col(name)] ?? "") : "");
       // Any other column (a run on several devices adds Device) is kept on the row as "column: cell".
       const extra = head.map((h, k) => [h, noShots(cells[k] ?? "")]).filter(([h, v]) => h && v && !known.includes(h));
@@ -200,10 +201,13 @@ function reportParts(text) {
     }
     break;
   }
-  const kept = start < 0 ? lines : [...lines.slice(0, start), ...lines.slice(end)];
-  // The header's device line ("- Device: Samsung Galaxy S23 (SM-S911W), Android 17."), cut to its first part.
-  const dev = text.match(/^\s*(?:[-*+]\s+)?(?:\*\*)?Devices?:?(?:\*\*)?:?\s*(.+)$/im)?.[1].replace(/\*\*/g, "").split(/\s\(|,|;/)[0].trim();
-  return { rows, device: dev && dev.length <= 60 ? dev : "", prose: noShots(kept.join("\n")) };
+  const kept = text.split(/\r?\n/).filter((_, k) => !drop.has(k + 1));
+  // The header's "Device:" or "Devices:" line, every device named, without model ids in parentheses:
+  // "- Device: Samsung Galaxy S23 (SM-S911W), Android 17." is "Samsung Galaxy S23, Android 17".
+  const label = /^\s*(?:[-*+]\s+)?(?:\*\*)?Devices?(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.+)$/i;
+  const raw = lines.map((l) => l.t.match(label)?.[1]).find(Boolean) ?? "";
+  const dev = raw.replace(/\*\*/g, "").replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+  return { rows, device: dev.length <= 80 ? dev : "", prose: noShots(kept.join("\n")) };
 }
 
 export function renderPages(model, q) {
@@ -464,8 +468,12 @@ ${inventory}`;
     const shots = new Map();
     for (const { id, name, buf } of found) shots.set(id, [...(shots.get(id) ?? []), { name, uri: `data:${MIME[path.extname(name).toLowerCase()]};base64,${buf.toString("base64")}` }]);
     pages[rp] = page(rp, "../../", `Test report ${date}`, (link) => {
-      const run = model.cases.filter((c) => c.retired === null && (byCase[c.id] || hasReport));
-      const res = (c) => byCase[c.id] ?? "not run";
+      // The counts are the report's own rows, as the CLI and quality.json count them. A case with screenshots but no
+      // row still shows them, in its own group.
+      const live = model.cases.filter((c) => c.retired === null);
+      const run = live.filter((c) => byCase[c.id]);
+      const unlisted = live.filter((c) => !byCase[c.id] && shots.has(c.id));
+      const res = (c) => byCase[c.id] ?? "unlisted";
       const n = (r) => run.filter((c) => res(c) === r).length;
       const total = run.length;
       const { rows, device, prose } = reportParts(f.text);
@@ -478,7 +486,7 @@ ${inventory}`;
       const seg = (r, cls) => (n(r) ? `<span class="${cls}" style="flex-grow:${n(r)}" title="${n(r)} ${r}"></span>` : "");
       let k = 0;
       const shotsOf = (id) => (shots.get(id) ?? []).map(({ name, uri }) => { k++; return `<figure class="phone"><input type="checkbox" class="zoom" id="zoom${k}" aria-label="Show ${esc(name)} full size"><label for="zoom${k}"><img src="${uri}" alt="Screenshot ${esc(name)}"></label><figcaption>${esc(name)}</figcaption></figure>`; }).join("");
-      const RES = { pass: ["Pass", "pass"], fail: ["Fail", "fail"], "not run": ["Not run", "warn"] };
+      const RES = { pass: ["Pass", "pass"], fail: ["Fail", "fail"], "not run": ["Not run", "warn"], unlisted: ["Not in the table", "warn"] };
       const row = (c) => {
         const r = rows.get(c.id);
         const note = r?.notes;
@@ -489,7 +497,7 @@ ${inventory}`;
 ${chip(RES[res(c)][0], RES[res(c)][1])}</li>`;
       };
       const group = (r, title) => {
-        const cs = run.filter((c) => res(c) === r);
+        const cs = [...run, ...unlisted].filter((c) => res(c) === r);
         return cs.length ? `<section class="group"><h2>${title} <span class="muted">${cs.length}</span></h2><ul class="cases">${cs.map(row).join("")}</ul></section>` : "";
       };
       return `<section class="summary">
@@ -502,6 +510,7 @@ ${total ? `<div class="split" role="img" aria-label="${n("pass")} passed, ${n("f
 ${group("fail", "Failed")}
 ${group("pass", "Passed")}
 ${group("not run", "Not run")}
+${group("unlisted", "Screenshots of cases the report does not list")}
 <section class="card prose">${md(prose, { base: 1 })}</section>
 ${usageSection(usage)}`;
     }, [...shotSources(model, found), ...usageSources(model, usage)]);

@@ -97,11 +97,23 @@ try {
     sub(d, f, "| P0 | A saved note is still there after the app is reopened | |", '| P0 | A saved note is still there after the app is reopened | gone <a href="TC-1a.png"><img src="TC-1a.png" alt="TC-1a" width="120"></a> | Pixel 9 |');
     sub(d, f, "| TC-1a | pass |", "| TC-1a | fail |");
   }))["reports/2026-01-02/REPORT.html"];
-  assert.ok(shaped.includes("Test report · 2026-01-02 · Pixel 9</p>"), "device in the summary");
+  assert.ok(shaped.includes("Test report · 2026-01-02 · Pixel 9, Android 16</p>"), "device in the summary");
   assert.ok(shaped.includes('<span class="chip fail">1 P0 failure</span>'), "a P0 failure is called out");
   assert.ok(shaped.includes("Device: Pixel 9"), "an extra column stays on the row");
   assert.ok(shaped.includes('<p class="cnote">gone</p>'), "notes without the screenshot markup");
   assert.ok(!shaped.includes("&lt;img") && !shaped.includes("&lt;a href"), "the run skill's screenshot markup is not shown as text");
+  // The summary's device comes only from a "Device:" / "Devices:" label, and names every device.
+  const eyebrowOf = (h) => h.match(/<p class="eyebrow">([^<]*)<\/p>/)[1];
+  const reportWith = (edit) => render(copy((d) => { const f = path.join(d, "reports/2026-01-02/REPORT.md"); fs.writeFileSync(f, edit(fs.readFileSync(f, "utf8"))); }))["reports/2026-01-02/REPORT.html"];
+  const head = (line) => (t) => t.replace("# Notes test report\n", `# Notes test report\n\n${line}\n`);
+  assert.equal(eyebrowOf(reportWith(head("Device storage was full during TC-3b."))), "Test report · 2026-01-02", "a sentence starting with Device is not the device");
+  assert.equal(eyebrowOf(reportWith(head("- Devices: Pixel 9 (a), Samsung S23 (b)"))), "Test report · 2026-01-02 · Pixel 9, Samsung S23", "every device of a run on several");
+  assert.equal(eyebrowOf(reportWith(head("- **Device:** Samsung Galaxy S23 (SM-S911W), Android 17."))), "Test report · 2026-01-02 · Samsung Galaxy S23, Android 17", "bold label, model id dropped");
+  // A fenced example of the Case/Result table is not the results table, as for the model.
+  const fencedRep = reportWith((t) => t.replace("## Every case\n", "## Format\n\n```markdown\n| Case | Result | Priority | Title | Notes |\n| --- | --- | --- | --- | --- |\n| TC-1a | pass | P0 | example | example note |\n```\n\n## Every case\n"));
+  assert.ok(fencedRep.includes('<p class="cnote">shows <code>a | b</code> blank</p>'), "the real table's notes are on the rows");
+  assert.equal(fencedRep.split("Search with no match says so").length - 1, 1, "the real table is not repeated in the write-up");
+  assert.ok(fencedRep.includes("example note"), "the fenced example stays in the write-up");
 
   // Hostile text: escaped everywhere, pipe in code stays in its cell, agent links are plain text.
   const evil = copy((d) => {
@@ -147,6 +159,14 @@ try {
   const sp = render(shots)["reports/2026-01-02/REPORT.html"];
   assert.equal((sp.match(/data:image\/png;base64,/g) ?? []).length, 2);
   assert.equal((sp.match(/data:image\/jpeg;base64,/g) ?? []).length, 1);
+  // A case written after the run: the summary counts what the report says, as the CLI and quality.json do.
+  {
+    const late = copy((d) => fs.appendFileSync(path.join(d, "TESTCASES.md"), "\n### TC-4a · P1 · Added after the run\nFeature: F1 · Type: happy\nCovers: R1\nTier: core · Depth: screen\nRun mode: phone\nExpected: x\nChanges: none\nPreconditions: x\nFail if: x\nInconclusive if: x\n"));
+    const lm = readE2e(late), lq = quality(lm);
+    const lp = renderPages(lm, lq)["reports/2026-01-02/REPORT.html"];
+    assert.ok(lp.includes(`<h1>${lq.results.pass} passed · ${lq.results.fail} failed · ${lq.results["not run"]} not run</h1>`), "summary matches q.results");
+    assert.ok(!lp.includes('id="run-TC-4a"'), "a case the report does not list gets no row");
+  }
   assert.ok(!sp.includes("random.png") && !sp.includes("TC-9z"));
 
   // No report: four pages.
