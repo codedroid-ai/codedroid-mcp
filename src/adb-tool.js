@@ -211,7 +211,7 @@ export function modelMatches(paired, listed) {
 async function serialOf(selector, phones, runAdb, opts) {
   let pairing;
   try {
-    pairing = phones.select(selector)[0].pairing;
+    pairing = (await phones.find(selector))[0].pairing;
   } catch (e) {
     return { problem: e.message };
   }

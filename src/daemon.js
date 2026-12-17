@@ -48,12 +48,8 @@ export const DEFAULT_PORT = 4826;
 // sent the same way. Whether a daemon can prove it holds the token is told by its answering a
 // challenge (`proof`), not by this marker, so those clients keep working with this daemon.
 export const DAEMON_AUTHENTICATION = "bearer-v1";
-// How often the account's phone list is read again from the server: a phone signed in since shows up.
-export const ACCOUNT_REFRESH_MS = 5 * 60_000;
 // The longest a start waits on the server for the account's phones before serving.
 export const ACCOUNT_STARTUP_WAIT_MS = 8_000;
-// How often adb is read again for phones plugged in or started since.
-export const LOCAL_SCAN_MS = 10_000;
 // The longest a start waits on adb for its phones before serving.
 const LOCAL_STARTUP_WAIT_MS = 3_000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -120,6 +116,11 @@ export class PhoneManager {
       });
     }
     return this._connectPromise;
+  }
+
+  /** The client once the phone answers now: the link is pinged whatever its age, or connected again. */
+  async liveClient() {
+    return (await this.check()) ?? this.getClient();
   }
 
   /** The connected client, or null; unlike getClient, never connects or pings. */
@@ -332,10 +333,10 @@ function jsonRpcError(res, status, id, code, message) {
  *   daemon itself is started with --no-adb or CODEDROID_MCP_ADB=0 (index.js).
  * @param {string} [options.home]  Where ~/.codedroid lives; overridable for tests.
  * @param {() => Promise<object[]>} [options.accountDevices]  The account's phones from the server
- *   (account.js fetchDevices); read at start and every ACCOUNT_REFRESH_MS, and on demand by the
- *   status tools. Null when this computer is not signed in.
- * @param {number} [options.accountStartupWaitMs]  How long a start waits for the first read when the
- *   account has no phones saved (CODEDROID_TOKEN); past it the daemon serves and the read goes on.
+ *   (account.js fetchDevices); read at start, by the status tools, and when a call names a phone
+ *   not on the last answer. Never on a timer, never saved. Null when this computer is not signed in.
+ * @param {number} [options.accountStartupWaitMs]  How long a start waits for the first read; past it
+ *   the daemon serves and the read goes on.
  * @param {() => object | null} [options.update]  A newer release on npm, for codedroid_status; the cache by default.
  * @param {LocalPhones | null} [options.local]  The phones on this computer's adb, reached over adb. Off
  *   with phoneTransportFactory, which chooses every transport, or without the adb tool (--no-adb).
@@ -357,7 +358,6 @@ export async function startDaemon({
     const account = readAccount({ home });
     return account ? fetchDevices(account, { home }) : null;
   },
-  accountRefreshMs = ACCOUNT_REFRESH_MS,
   accountStartupWaitMs = ACCOUNT_STARTUP_WAIT_MS,
   update = () => cachedUpdate({ home }),
   local = phoneTransportFactory || !enableAdbTool ? null : new LocalPhones({ log }),
@@ -367,7 +367,7 @@ export async function startDaemon({
   /** Set once the port is ours (below); no request is handled before that. */
   let authToken = null;
   /**
-   * The account's phones as last read from the server, with the login they were read for: a list
+   * The account's phones as the server last answered, with the login they were read for: a list
    * read before a logout and a login as someone else is not theirs. Null until read.
    */
   let known = null;
@@ -377,24 +377,21 @@ export async function startDaemon({
     try {
       const devices = await accountDevices();
       if (devices && login) known = { login, devices };
-      return devices;
+      // Not signed in: the account has no phones, which is an answer.
+      return devices ?? [];
     } catch (e) {
       log(`The account's phones could not be listed: ${e.message}`);
       return null;
     }
   };
   const knownDevices = () => (known && known.login === loginOf(readAccount({ home })) ? known.devices : undefined);
-  // CODEDROID_TOKEN's account has no phones saved: a CI run's first call needs them read first. The
-  // wait is bounded, under the stdio shim's 20 s for the daemon to come up, so a server that hangs
-  // never keeps the daemon from serving; the read goes on and lands when it answers.
-  const startAccount = readAccount({ home });
-  if (startAccount) {
-    const first = refreshAccount();
-    if (!startAccount.devices.length) {
-      let timer;
-      await Promise.race([first, new Promise((resolve) => (timer = setTimeout(resolve, accountStartupWaitMs)))]);
-      clearTimeout(timer);
-    }
+  // Nothing is saved: the first call needs the server's list. The wait is bounded, under the stdio
+  // shim's 20 s for the daemon to come up, so a server that hangs never keeps the daemon from
+  // serving; the read goes on and lands when it answers.
+  if (readAccount({ home })) {
+    let timer;
+    await Promise.race([refreshAccount(), new Promise((resolve) => (timer = setTimeout(resolve, accountStartupWaitMs)))]);
+    clearTimeout(timer);
   }
   if (local) {
     let timer;
@@ -408,8 +405,12 @@ export async function startDaemon({
    */
   const localHostId = (pairing) =>
     pairing.host_id ?? `adb:${createHash("sha256").update(String(authToken)).digest("hex").slice(0, 16)}`;
-  /** Over adb when the phone is on it, else (or when that fails) through the relay. */
+  /**
+   * Over adb when the phone is still on `adb devices` (no phone is asked, so a wedged one never holds
+   * up a connection), else (or when that fails) through the relay.
+   */
   const transportTo = async (pairing, phoneLog) => {
+    await local?.attached();
     const serial = local?.serialOf(deviceKey(pairing));
     if (serial) {
       const transport = new LocalPhoneTransport({ serial, hostId: localHostId(pairing), adb: local.adb, log: phoneLog });
@@ -460,7 +461,8 @@ export async function startDaemon({
   const setupJobs = new Map();
   const flowJobs = new Map();
 
-  phones.refreshAccount = async () => (await Promise.all([refreshAccount(), local?.scan()]))[0];
+  phones.refreshAccount = refreshAccount;
+  phones.rescan = local ? () => local.scan() : null;
   phones.onNotification = (notification) =>
     broadcastNotification(
       [...sessions.values()].map((s) => s.server),
@@ -666,21 +668,12 @@ export async function startDaemon({
     await new Promise((resolve) => httpServer.close(resolve));
     throw e;
   }
-  const refreshTimer = setInterval(() => {
-    if (readAccount({ home })) refreshAccount();
-    else known = null;
-  }, accountRefreshMs);
-  refreshTimer.unref?.();
-  const localTimer = local && setInterval(() => local.scan(), LOCAL_SCAN_MS);
-  localTimer?.unref?.();
   log(`CodeDroid MCP daemon listening on http://${host}:${boundPort}/mcp`);
   if (enableAdbTool) log("The adb tool is on: connected MCP clients can run adb commands on this machine.");
   else log("The adb tool is off for every client: this daemon was started with --no-adb or CODEDROID_MCP_ADB=0.");
 
   const close = async () => {
     shuttingDown = true;
-    clearInterval(refreshTimer);
-    clearInterval(localTimer);
     for (const { transport } of sessions.values()) {
       try {
         await transport.close();

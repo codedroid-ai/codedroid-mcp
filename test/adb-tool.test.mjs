@@ -452,7 +452,7 @@ for (const command of ["logcat -d", "shell logcat -d | grep x"]) {
 
 // ── device finds the paired phone's adb serial by its model ─────────────
 {
-  const phones = { select: (selector) => {
+  const phones = { async find(selector) { return this.select(selector); }, select: (selector) => {
     if (selector === "nope") throw new Error('No paired phone is "nope".');
     return [{ pairing: { device: { model: selector === "Samsung" ? "samsung SM-S918B" : selector === "Twin" ? "Google Pixel 7" : selector === "Pro" ? "Google Pixel 9 Pro" : "Google Pixel 9" } } }];
   } };
@@ -600,6 +600,7 @@ for (const [command, output] of [[am, "com.x.FooTest:.\n\nTime: 1\n\nOK (1 test)
     const requests = [];
     const tracked = [];
     const phones = {
+      async find(selector) { return this.select(selector); },
       select: (selector) => {
         if (selector === "nope") throw new Error('No paired phone is "nope".');
         return Array.from({ length: selector ? 1 : count }, () => ({ pairing: { device: { model: "Google Pixel 9" } } }));

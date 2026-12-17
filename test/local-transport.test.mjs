@@ -14,7 +14,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { startDaemon } from "../src/daemon.js";
 import { daemonTransport } from "../src/daemon-transport.js";
-import { LocalPhones, LocalPhoneTransport, PROBE_MS, withLocal } from "../src/local-transport.js";
+import { LocalPhones, LocalPhoneTransport, withLocal } from "../src/local-transport.js";
 import { PhoneDeniedError, PhoneUnavailableError } from "../src/relay-transport.js";
 import { VERSION } from "../src/version.js";
 
@@ -103,28 +103,30 @@ const approve = (key) => () => ({ type: "approved", proto: 1, app_version: "1", 
 
 // ── Scanning: phones with a local link, not older apps or unauthorized ones ─────
 {
-  let now = 0;
   const devices = {
     "emulator-5554": { status: status("emu-1", "sdk_gphone64"), answer: approve("key-emu-1") },
     ZL83: { status: status("moto-1", "moto g power", null) },
     R5CT: { state: "unauthorized" },
   };
   const { adb, calls } = fakeAdb(devices);
-  const local = new LocalPhones({ adb, now: () => now });
+  const local = new LocalPhones({ adb });
   assert.deepEqual(await local.scan(), [
     { serial: "emulator-5554", id: "emu-1", model: "sdk_gphone64", socket: "com.codedroid.agent.mcp.0", key: "key-emu-1" },
   ]);
   assert.equal(local.serialOf("emu-1"), "emulator-5554");
   assert.equal(calls.filter((c) => c[1] === "shell").length, 2, "only devices adb is authorized for are asked");
 
-  await local.scan();
-  assert.equal(calls.filter((c) => c[1] === "shell").length, 2, "a recent answer stands");
-  now += PROBE_MS;
   devices.ZL83.status = status("moto-1", "moto g power");
   devices.ZL83.answer = approve("key-moto-1");
-  assert.deepEqual((await local.scan()).map((p) => p.serial), ["emulator-5554", "ZL83"], "an updated app is found on the next probe");
+  assert.deepEqual((await local.scan()).map((p) => p.serial), ["emulator-5554", "ZL83"], "an updated app is found on the next scan: every scan asks again");
+  devices.R5CT = { state: "device", status: status("tab-1", "Galaxy Tab") };
+  const asked = calls.filter((c) => c[1] === "shell").length;
   delete devices["emulator-5554"];
-  assert.deepEqual((await local.scan()).map((p) => p.serial), ["ZL83"], "a phone unplugged is dropped at once");
+  assert.deepEqual(await local.attached(), ["ZL83", "R5CT"], "attached reads adb devices");
+  assert.equal(calls.filter((c) => c[1] === "shell").length, asked, "attached asks no phone");
+  assert.equal(local.serialOf("emu-1"), undefined, "a phone unplugged is dropped by attached");
+  assert.equal(local.serialOf("tab-1"), undefined, "a phone plugged in since waits for the next scan");
+  assert.deepEqual((await local.scan()).map((p) => p.serial), ["ZL83", "R5CT"], "the next scan asks the phone plugged in since");
 
   const failing = new LocalPhones({ adb: async () => Promise.reject(Object.assign(new Error("spawn adb ENOENT"), { code: "ENOENT" })) });
   assert.deepEqual(await failing.scan(), [], "no adb is no phone, not an error");

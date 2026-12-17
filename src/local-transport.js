@@ -22,8 +22,6 @@ import { VERSION } from "./version.js";
 
 const STATUS =
   "content query --user $(am get-current-user) --uri content://com.codedroid.agent/device/status";
-/** How long a phone's answer to step 1 stands before LocalPhones asks again. */
-export const PROBE_MS = 30_000;
 const PROBE_TIMEOUT_MS = 10_000;
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 
@@ -55,13 +53,12 @@ export function withLocal(hosts, phones) {
   return [...merged, ...[...left.values()].map(localHost)];
 }
 
-/** The phones on this computer's adb whose CodeDroid has a local link, kept by scan(). */
+/** The phones on this computer's adb whose CodeDroid has a local link, as the last scan() found them. */
 export class LocalPhones {
-  constructor({ adb = adbRunner(), now = Date.now, log = () => {} } = {}) {
+  constructor({ adb = adbRunner(), log = () => {} } = {}) {
     this._adb = adb;
-    this._now = now;
     this._log = log;
-    /** serial → {phone, at}: the last answer to probe, null for no local link. */
+    /** serial → the last scan's answer to probe, null for no local link. */
     this._probed = new Map();
     this._scanning = null;
   }
@@ -73,7 +70,7 @@ export class LocalPhones {
 
   /** The phones as last scanned. */
   phones() {
-    return [...this._probed.values()].map((p) => p.phone).filter(Boolean);
+    return [...this._probed.values()].filter(Boolean);
   }
 
   /** The serial of phone [id] on adb, or undefined. */
@@ -81,7 +78,7 @@ export class LocalPhones {
     return this.phones().find((p) => p.id === String(id))?.serial;
   }
 
-  /** Reads adb again (one scan at a time); never throws: no adb is no phone. */
+  /** Reads adb and asks every phone on it again (one scan at a time); never throws: no adb is no phone. */
   scan() {
     this._scanning ??= this._scan().finally(() => {
       this._scanning = null;
@@ -89,7 +86,11 @@ export class LocalPhones {
     return this._scanning;
   }
 
-  async _scan() {
+  /**
+   * Reads `adb devices` only, asking no phone: a phone no longer on it is dropped, and a phone
+   * plugged in since waits for the next scan. Never throws. Resolves the serials on adb.
+   */
+  async attached() {
     let serials;
     try {
       serials = parseDevices(await this._adb(["devices"], { timeout: PROBE_TIMEOUT_MS }))
@@ -99,18 +100,22 @@ export class LocalPhones {
       serials = [];
     }
     for (const serial of this._probed.keys()) if (!serials.includes(serial)) this._probed.delete(serial);
+    return serials;
+  }
+
+  async _scan() {
+    const serials = await this.attached();
     await Promise.all(
       serials.map(async (serial) => {
         const last = this._probed.get(serial);
-        if (last && this._now() - last.at < PROBE_MS) return;
         let phone = null;
         try {
           phone = await probe(this._adb, serial);
         } catch (e) {
           // Gone or wedged: no local link until the next probe.
         }
-        if (phone && !last?.phone) this._log(`${phone.model ?? serial} is on adb (${serial}): reached over adb`);
-        this._probed.set(serial, { phone, at: this._now() });
+        if (phone && !last) this._log(`${phone.model ?? serial} is on adb (${serial}): reached over adb`);
+        this._probed.set(serial, phone);
       }),
     );
     return this.phones();

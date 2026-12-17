@@ -267,7 +267,7 @@ export async function setUpPhone({
     const phoneServer = normalizeServer(status.server ?? DEFAULT_SERVER);
     let viaAccount = !!account && account.server === phoneServer;
     const onAccount = (devices) => devices.some((d) => String(d.id) === String(status.deviceId));
-    if (viaAccount && onAccount(account.devices ?? [])) {
+    if (viaAccount && onAccount(await listDevices(account, { fetch, home }).catch(() => []))) {
       return { status: "already-paired", detail: "The device is on your account.", host: accountHost(account, { id: status.deviceId, model: status.metadata?.model_name ?? null }) };
     }
 
@@ -321,8 +321,8 @@ export async function setUpPhone({
       // connect, and from then on this computer reaches it as the account. Nothing to pair. A
       // phone still to be signed in on gets the sign-in wait too.
       const until = status.signedIn === false ? Math.max(deadline, Date.now() + registerWaitMs) : Date.now() + registerWaitMs;
-      let devices = account.devices ?? [];
       for (;;) {
+        let devices;
         try {
           devices = await listDevices(account, { fetch, home });
         } catch (e) {
@@ -390,7 +390,7 @@ export async function setUpPhones({
   ...options
 }) {
   const apk = apkDownload({ fetch, tmpdir, log });
-  const listShared = sharedFor(listDevices, pollMs);
+  const listShared = inFlight(listDevices);
   const several = phones.length > 1;
   try {
     return await Promise.all(
@@ -417,17 +417,13 @@ export async function setUpPhones({
   }
 }
 
-/** [fn] shared by its callers: a call within [ms] of the one before gets that one's answer. */
-function sharedFor(fn, ms) {
-  let last = null;
-  let at = 0;
-  return (...args) => {
-    if (!last || Date.now() - at >= ms) {
-      at = Date.now();
-      last = fn(...args);
-    }
-    return last;
-  };
+/** [fn] shared while it runs: callers that ask at once get the one answer; a later call asks again. */
+function inFlight(fn) {
+  let running = null;
+  return (...args) =>
+    (running ??= Promise.resolve(fn(...args)).finally(() => {
+      running = null;
+    }));
 }
 
 /**
