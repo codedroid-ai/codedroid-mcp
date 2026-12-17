@@ -73,6 +73,8 @@ try {
   for (const p of Object.values(pages)) {
     assert.ok(p.includes('href="QUALITY.html') || p.includes('href="../../QUALITY.html'), "nav");
     assert.ok(p.includes("prefers-color-scheme: dark"));
+    assert.ok(p.includes('<input type="radio" name="theme" id="theme-auto" checked>') && p.includes('id="theme-light"') && p.includes('id="theme-dark"'), "theme switch, Auto first");
+    assert.ok(p.includes(":root:has(#theme-dark:checked){color-scheme:dark;") && p.includes(":root:has(#theme-light:checked){color-scheme:light;"), "the switch overrides the system scheme");
     assert.ok(!p.includes("<script") && !/https?:\/\//.test(p), "no script, no remote url");
     assert.ok(!p.includes("document has problems"), "no banner when ok");
   }
@@ -80,6 +82,38 @@ try {
   assert.ok(rep.includes("pass") && rep.includes("fail"));
   assert.ok(rep.includes('href="../../TESTCASES.html#TC-1a"'));
   assert.ok(rep.includes("<code>a | b</code>"), "report table cell keeps its backticked pipe");
+
+  // The report page: a summary card, one row per case with its screenshots, and the write-up without the case table.
+  assert.ok(rep.includes("4 passed · 1 failed · 1 not run"), "summary counts");
+  assert.ok(rep.includes('<span class="chip pass">No P0 failures</span>'), "no P0 failure");
+  const row1a = rep.slice(rep.indexOf('id="run-TC-1a"'), rep.indexOf("</li>", rep.indexOf('id="run-TC-1a"')));
+  assert.ok(row1a.includes("data:image/png;base64,"), "TC-1a's screenshot is on its row");
+  assert.equal(rep.split("A saved note is still there after the app is reopened").length - 1, 1, "each case once: the case table is not repeated");
+  assert.ok(rep.indexOf('id="run-TC-3b"') < rep.indexOf('id="run-TC-1a"'), "failed cases come first");
+  const shaped = render(copy((d) => {
+    const f = "reports/2026-01-02/REPORT.md";
+    sub(d, f, "# Notes test report\n", "# Notes test report\n\n- Device: Pixel 9 (pixel-9), Android 16\n\nSee <a href=\"TC-1a.png\"><img src=\"TC-1a.png\" alt=\"TC-1a\" width=\"300\"></a> above.\n");
+    sub(d, f, "| Case | Result | Priority | Title | Notes |\n| --- | --- | --- | --- | --- |", "| Case | Result | Priority | Title | Notes | Device |\n| --- | --- | --- | --- | --- | --- |");
+    sub(d, f, "| P0 | A saved note is still there after the app is reopened | |", '| P0 | A saved note is still there after the app is reopened | gone <a href="TC-1a.png"><img src="TC-1a.png" alt="TC-1a" width="120"></a> | Pixel 9 |');
+    sub(d, f, "| TC-1a | pass |", "| TC-1a | fail |");
+  }))["reports/2026-01-02/REPORT.html"];
+  assert.ok(shaped.includes("Test report · 2026-01-02 · Pixel 9, Android 16</p>"), "device in the summary");
+  assert.ok(shaped.includes('<span class="chip fail">1 P0 failure</span>'), "a P0 failure is called out");
+  assert.ok(shaped.includes("Device: Pixel 9"), "an extra column stays on the row");
+  assert.ok(shaped.includes('<p class="cnote">gone</p>'), "notes without the screenshot markup");
+  assert.ok(!shaped.includes("&lt;img") && !shaped.includes("&lt;a href"), "the run skill's screenshot markup is not shown as text");
+  // The summary's device comes only from a "Device:" / "Devices:" label, and names every device.
+  const eyebrowOf = (h) => h.match(/<p class="eyebrow">([^<]*)<\/p>/)[1];
+  const reportWith = (edit) => render(copy((d) => { const f = path.join(d, "reports/2026-01-02/REPORT.md"); fs.writeFileSync(f, edit(fs.readFileSync(f, "utf8"))); }))["reports/2026-01-02/REPORT.html"];
+  const head = (line) => (t) => t.replace("# Notes test report\n", `# Notes test report\n\n${line}\n`);
+  assert.equal(eyebrowOf(reportWith(head("Device storage was full during TC-3b."))), "Test report · 2026-01-02", "a sentence starting with Device is not the device");
+  assert.equal(eyebrowOf(reportWith(head("- Devices: Pixel 9 (a), Samsung S23 (b)"))), "Test report · 2026-01-02 · Pixel 9, Samsung S23", "every device of a run on several");
+  assert.equal(eyebrowOf(reportWith(head("- **Device:** Samsung Galaxy S23 (SM-S911W), Android 17."))), "Test report · 2026-01-02 · Samsung Galaxy S23, Android 17", "bold label, model id dropped");
+  // A fenced example of the Case/Result table is not the results table, as for the model.
+  const fencedRep = reportWith((t) => t.replace("## Every case\n", "## Format\n\n```markdown\n| Case | Result | Priority | Title | Notes |\n| --- | --- | --- | --- | --- |\n| TC-1a | pass | P0 | example | example note |\n```\n\n## Every case\n"));
+  assert.ok(fencedRep.includes('<p class="cnote">shows <code>a | b</code> blank</p>'), "the real table's notes are on the rows");
+  assert.equal(fencedRep.split("Search with no match says so").length - 1, 1, "the real table is not repeated in the write-up");
+  assert.ok(fencedRep.includes("example note"), "the fenced example stays in the write-up");
 
   // Hostile text: escaped everywhere, pipe in code stays in its cell, agent links are plain text.
   const evil = copy((d) => {
@@ -125,6 +159,14 @@ try {
   const sp = render(shots)["reports/2026-01-02/REPORT.html"];
   assert.equal((sp.match(/data:image\/png;base64,/g) ?? []).length, 2);
   assert.equal((sp.match(/data:image\/jpeg;base64,/g) ?? []).length, 1);
+  // A case written after the run: the summary counts what the report says, as the CLI and quality.json do.
+  {
+    const late = copy((d) => fs.appendFileSync(path.join(d, "TESTCASES.md"), "\n### TC-4a · P1 · Added after the run\nFeature: F1 · Type: happy\nCovers: R1\nTier: core · Depth: screen\nRun mode: phone\nExpected: x\nChanges: none\nPreconditions: x\nFail if: x\nInconclusive if: x\n"));
+    const lm = readE2e(late), lq = quality(lm);
+    const lp = renderPages(lm, lq)["reports/2026-01-02/REPORT.html"];
+    assert.ok(lp.includes(`<h1>${lq.results.pass} passed · ${lq.results.fail} failed · ${lq.results["not run"]} not run</h1>`), "summary matches q.results");
+    assert.ok(!lp.includes('id="run-TC-4a"'), "a case the report does not list gets no row");
+  }
   assert.ok(!sp.includes("random.png") && !sp.includes("TC-9z"));
 
   // No report: four pages.
@@ -473,7 +515,7 @@ try {
     sub(d, "TESTCASES.md", "Run mode: task", "Run mode: task\nRetired: 2026-01-01 - merged");
     for (const f of ["TC-1.png", "TC-10.png", "TC-10-a.png", "TC-1c.png"]) fs.copyFileSync(path.join(d, "reports/2026-01-02/TC-1a.png"), path.join(d, "reports/2026-01-02", f));
   }))["reports/2026-01-02/REPORT.html"];
-  assert.deepEqual([...ids.matchAll(/<span class="muted">([^<]*)<\/span><\/figcaption>/g)].map((m) => m[1]), ["TC-1.png", "TC-1a.png"]);
+  assert.deepEqual([...ids.matchAll(/<figcaption>([^<]*)<\/figcaption>/g)].map((m) => m[1]).sort(), ["TC-1.png", "TC-1a.png"]);
   console.log("e2e-html ok");
 } finally {
   for (const d of tmps) fs.rmSync(d, { recursive: true, force: true });

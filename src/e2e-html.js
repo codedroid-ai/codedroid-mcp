@@ -7,7 +7,8 @@ import path from "node:path";
 import { readE2e } from "./e2e-model.js";
 import { modes, pct, quality } from "./e2e-quality.js";
 import { CSS } from "./e2e-html-style.js";
-import { esc, inline, md } from "./e2e-markdown.js";
+import { esc, inline, md, RULE } from "./e2e-markdown.js";
+import { linesOf, splitCells } from "./e2e-model.js";
 import { duration, tokenSum } from "./e2e-usage.js";
 
 const PRD = "PRD.html", CUJS = "CUJs.html", TCS = "TESTCASES.html", QUAL = "QUALITY.html";
@@ -17,6 +18,8 @@ const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(
 const tr = (cells, attr = "") => `<tr${attr}>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
 const TONE = { approved: "pass", repair: "warn", unresolved: "warn", question: "ask", invalid: "fail" };
 const who = (by) => (by === "independent" ? "independent agent" : by === "same" ? "same agent" : by === "user" ? "the user" : "");
+// The light / dark switch in the top bar: radios the stylesheet reads with :has(), so it works without a script.
+const THEME = `<div class="theme" role="radiogroup" aria-label="Theme">${["Auto", "Light", "Dark"].map((t) => `<input type="radio" name="theme" id="theme-${t.toLowerCase()}"${t === "Auto" ? " checked" : ""}><label for="theme-${t.toLowerCase()}">${t}</label>`).join("")}</div>`;
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
 
 // `extra` is more [name, sha256] pairs for a page, such as the screenshots a report page embeds.
@@ -172,6 +175,41 @@ function loose(model, name, items) {
   return out;
 }
 
+// The screenshot markup the run skill asks for (`<a href="X.png"><img ...></a>`, or a bare <img>). The report page
+// shows each screenshot on its case's row, so this markup is dropped from the text rather than shown as code.
+const SHOT_HTML = /<a\s[^>]*>\s*<img\s[^>]*>\s*<\/a>|<img\s[^>]*>/gi;
+const noShots = (t) => t.replace(SHOT_HTML, "").replace(/[ \t]{2,}/g, " ").trim();
+/** REPORT.md split for the report page: { rows: Map(id -> { title, notes, extra: [[column, cell]] }), device, prose (the text without its Case/Result table) }. */
+function reportParts(text) {
+  const lines = linesOf(text); // fenced lines left out, as the model reads the results table
+  const rows = new Map();
+  const drop = new Set(); // line numbers of the Case/Result table
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].t.trim().startsWith("|")) continue;
+    const head = splitCells(lines[i].t);
+    if (head[0] !== "Case" || head[1] !== "Result" || !RULE.test(lines[i + 1]?.t ?? "")) continue;
+    const col = (name) => head.indexOf(name);
+    const known = ["Case", "Result", "Priority", "Title", "Notes"];
+    drop.add(lines[i].n).add(lines[i + 1].n);
+    for (let j = i + 2; j < lines.length && lines[j].t.trim().startsWith("|"); j++) {
+      drop.add(lines[j].n);
+      const cells = splitCells(lines[j].t);
+      const cell = (name) => (col(name) >= 0 ? noShots(cells[col(name)] ?? "") : "");
+      // Any other column (a run on several devices adds Device) is kept on the row as "column: cell".
+      const extra = head.map((h, k) => [h, noShots(cells[k] ?? "")]).filter(([h, v]) => h && v && !known.includes(h));
+      if (cells[0] && !rows.has(cells[0])) rows.set(cells[0], { title: cell("Title"), notes: cell("Notes"), extra });
+    }
+    break;
+  }
+  const kept = text.split(/\r?\n/).filter((_, k) => !drop.has(k + 1));
+  // The header's "Device:" or "Devices:" line, every device named, without model ids in parentheses:
+  // "- Device: Samsung Galaxy S23 (SM-S911W), Android 17." is "Samsung Galaxy S23, Android 17".
+  const label = /^\s*(?:[-*+]\s+)?(?:\*\*)?Devices?(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.+)$/i;
+  const raw = lines.map((l) => l.t.match(label)?.[1]).find(Boolean) ?? "";
+  const dev = raw.replace(/\*\*/g, "").replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+  return { rows, device: dev.length <= 80 ? dev : "", prose: noShots(kept.join("\n")) };
+}
+
 export function renderPages(model, q) {
   const found = reportPage(model) ? screenshots(model) : []; // first: one it cannot read is a problem every page shows
   const usage = reportPage(model) ? usageOf(model) : null;
@@ -237,7 +275,7 @@ export function renderPages(model, q) {
 <title>${esc(title)}</title>
 <meta name="e2e-sources" content="${sources(model, extra)}">
 <style>${CSS}</style></head>
-<body><header class="top"><nav aria-label="Pages">${nav.join("")}</nav></header>
+<body><header class="top"><nav aria-label="Pages">${nav.join("")}${THEME}</nav></header>
 <main>${banner}${body(link)}</main>
 <footer>Built from the e2e folder. The counts describe the documents, not test runs; the verifier approves a test's design, not a run.</footer>
 </body></html>
@@ -430,17 +468,50 @@ ${inventory}`;
     const shots = new Map();
     for (const { id, name, buf } of found) shots.set(id, [...(shots.get(id) ?? []), { name, uri: `data:${MIME[path.extname(name).toLowerCase()]};base64,${buf.toString("base64")}` }]);
     pages[rp] = page(rp, "../../", `Test report ${date}`, (link) => {
-      const n = (r) => Object.values(byCase).filter((x) => x === r).length;
-      const failed = model.cases.filter((c) => byCase[c.id] === "fail");
+      // The counts are the report's own rows, as the CLI and quality.json count them. A case with screenshots but no
+      // row still shows them, in its own group.
+      const live = model.cases.filter((c) => c.retired === null);
+      const run = live.filter((c) => byCase[c.id]);
+      const unlisted = live.filter((c) => !byCase[c.id] && shots.has(c.id));
+      const res = (c) => byCase[c.id] ?? "unlisted";
+      const n = (r) => run.filter((c) => res(c) === r).length;
+      const total = run.length;
+      const { rows, device, prose } = reportParts(f.text);
+      const p0 = run.filter((c) => c.priority === "P0");
+      const p0fail = p0.filter((c) => res(c) === "fail").length, p0open = p0.filter((c) => res(c) === "not run").length;
+      const verdict = [
+        p0fail ? chip(`${p0fail} P0 ${p0fail === 1 ? "failure" : "failures"}`, "fail") : chip("No P0 failures", "pass"),
+        p0open ? chip(`${p0open} P0 not run`, "warn") : "",
+      ].join("");
+      const seg = (r, cls) => (n(r) ? `<span class="${cls}" style="flex-grow:${n(r)}" title="${n(r)} ${r}"></span>` : "");
       let k = 0;
-      const figs = [...shots].map(([id, list]) => list.map(({ name, uri }) => { k++; return `<figure><figcaption>${link(id)} ${result(id)} <span class="muted">${esc(name)}</span></figcaption>
-<input type="checkbox" class="zoom" id="zoom${k}" aria-label="Show ${esc(name)} full size"><label for="zoom${k}"><img src="${uri}" alt="Screenshot ${esc(name)}"></label></figure>`; }).join("")).join("\n");
-      return `<h1>Test report ${esc(date)}</h1>
-<p class="lede"><span class="chips">${chip(`${n("pass")} pass`, "pass")}${chip(`${n("fail")} fail`, n("fail") ? "fail" : "")}${chip(`${n("not run")} not run`, n("not run") ? "warn" : "")}</span></p>
-${failed.length ? `<section class="card problems"><h2>Failed cases</h2><ul class="plain">${failed.map((c) => `<li>${link(c.id)} ${esc(c.title)} ${result(c.id)}</li>`).join("")}</ul></section>` : ""}
-<section class="prose">${md(f.text, { base: 1 })}</section>
-<h2>Screenshots</h2>
-${figs ? `<p class="muted">Click a screenshot to show it full size, click again to shrink it.</p><div class="gallery">${figs}</div>` : '<p class="muted">No screenshots beside REPORT.md.</p>'}
+      const shotsOf = (id) => (shots.get(id) ?? []).map(({ name, uri }) => { k++; return `<figure class="phone"><input type="checkbox" class="zoom" id="zoom${k}" aria-label="Show ${esc(name)} full size"><label for="zoom${k}"><img src="${uri}" alt="Screenshot ${esc(name)}"></label><figcaption>${esc(name)}</figcaption></figure>`; }).join("");
+      const RES = { pass: ["Pass", "pass"], fail: ["Fail", "fail"], "not run": ["Not run", "warn"], unlisted: ["Not in the table", "warn"] };
+      const row = (c) => {
+        const r = rows.get(c.id);
+        const note = r?.notes;
+        const figs = shotsOf(c.id);
+        const extra = (r?.extra ?? []).map(([h, v]) => `<span class="by">${esc(h)}: ${inline(v)}</span>`).join(" ");
+        return `<li class="case ${RES[res(c)][1]}" id="run-${esc(c.id)}"><span class="cid">${link(c.id)}</span>
+<div class="cbody"><p class="ctitle">${r?.title ? inline(r.title) : esc(c.title)} <span class="by">${esc(c.priority)}</span> ${extra}</p>${note ? `<p class="cnote">${inline(note)}</p>` : ""}${figs ? `<div class="shots">${figs}</div>` : ""}</div>
+${chip(RES[res(c)][0], RES[res(c)][1])}</li>`;
+      };
+      const group = (r, title) => {
+        const cs = [...run, ...unlisted].filter((c) => res(c) === r);
+        return cs.length ? `<section class="group"><h2>${title} <span class="muted">${cs.length}</span></h2><ul class="cases">${cs.map(row).join("")}</ul></section>` : "";
+      };
+      return `<section class="summary">
+<div class="summary-head"><div><p class="eyebrow">Test report · ${esc(date)}${device ? ` · ${esc(device)}` : ""}</p>
+<h1>${n("pass")} passed · ${n("fail")} failed · ${n("not run")} not run</h1></div>
+<span class="chips">${verdict}</span></div>
+${total ? `<div class="split" role="img" aria-label="${n("pass")} passed, ${n("fail")} failed, ${n("not run")} not run of ${total}">${seg("pass", "p")}${seg("fail", "f")}${seg("not run", "o")}</div>` : ""}
+<p class="muted">${!found.length ? "No screenshots beside REPORT.md." : "Every case's screenshots are on its row. Click one to show it full size, click again to shrink it."}</p>
+</section>
+${group("fail", "Failed")}
+${group("pass", "Passed")}
+${group("not run", "Not run")}
+${group("unlisted", "Screenshots of cases the report does not list")}
+<section class="card prose">${md(prose, { base: 1 })}</section>
 ${usageSection(usage)}`;
     }, [...shotSources(model, found), ...usageSources(model, usage)]);
   }
