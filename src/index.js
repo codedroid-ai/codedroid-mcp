@@ -229,8 +229,11 @@ async function runCiLogin({ server, browser = true } = {}) {
 
 /** What to tap on which phone, said before connecting: "the first time" is when the phone asks. */
 async function allowPrompt(device) {
-  const { findHost, readHosts } = await import("./host.js");
-  let hosts = readHosts();
+  const { findHost, readAccount, readHosts } = await import("./host.js");
+  const { fetchDevices } = await import("./account.js");
+  const account = readAccount();
+  // Only for naming the phones: the daemon says what is wrong when the server cannot be read.
+  let hosts = readHosts({ accountDevices: account ? await fetchDevices(account).catch(() => []) : [] });
   try {
     if (device) hosts = [findHost(hosts, device)];
   } catch (e) {
@@ -571,8 +574,8 @@ async function main() {
     const account = readAccount();
     let removed;
     try {
-      // `status` may show a phone newer than the saved list; without the server, that list serves.
-      const accountDevices = account ? await fetchDevices(account).catch(() => undefined) : undefined;
+      // The account's phones as the server lists them now; without the server, only pairings can be forgotten.
+      const accountDevices = account ? await fetchDevices(account).catch(() => []) : [];
       removed = findHost(readHosts({ accountDevices }), selector);
       if (removed.account) await removeDevice(account, removed.device.id);
       else unpair(deviceKey(removed));

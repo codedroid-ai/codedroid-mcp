@@ -328,15 +328,14 @@ async function waitForAccountPhone(t, account) {
 export async function stepConnect(t, args, { daemonClient, reached = [], account = readAccount(), only = null, adbFound = false }) {
   const { c } = t;
   let listed = [];
-  // The list is for the asking; a script connects to every device, and the daemon refreshes it itself.
-  if (account && !account.fromEnv && t.interactive) {
+  if (account) {
     try {
       listed = await t.spin("Looking up your devices", () => fetchDevices(account), { done: () => null, failed: () => null });
     } catch (e) {
       t.warn(`Could not list the devices on your account: ${e.message}`);
     }
   }
-  let hosts = readHosts();
+  let hosts = readHosts({ accountDevices: listed });
   if (only) hosts = hosts.filter((h) => only.some((o) => String(deviceKey(o)) === String(deviceKey(h))));
   const reachedKeys = new Set(reached.map((h) => String(deviceKey(h))));
   if (!hosts.length) {

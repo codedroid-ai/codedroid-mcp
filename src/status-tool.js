@@ -12,6 +12,10 @@ import { VERSION } from "./version.js";
 
 // How long a status tool waits on the server for the account's phone list before going with the last.
 const ACCOUNT_REFRESH_WAIT_MS = 5_000;
+/** Said when that wait ended without the server's list. */
+const LIST_UNREAD =
+  "The server did not list the account's phones just now: the account's phones shown are its last answer. " +
+  "Check this computer is online, then call this again.";
 
 /** The account this computer is signed in with, as the tools show it; null when none. */
 function accountSummary() {
@@ -21,11 +25,14 @@ function accountSummary() {
 
 /**
  * Reads the account's phones and adb's again, within a bound, so a phone signed in or plugged in
- * since shows up. The account's phones as the server listed them just now; undefined when it did not.
+ * since shows up. {listed, unread}: the account's phones as the server listed them just now ([]
+ * when not signed in), and LIST_UNREAD when the server did not answer in time.
  */
 async function refreshAccount(phones) {
-  if (!phones.refreshAccount) return undefined;
-  return Promise.race([phones.refreshAccount(), new Promise((resolve) => setTimeout(resolve, ACCOUNT_REFRESH_WAIT_MS).unref?.())]);
+  if (!phones.refreshAccount) return {};
+  const bounded = (work) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ACCOUNT_REFRESH_WAIT_MS).unref?.())]);
+  const [listed] = await Promise.all([bounded(phones.refreshAccount()), bounded(phones.rescan?.())]);
+  return { listed, unread: listed ? null : LIST_UNREAD };
 }
 
 /** Why there is no phone: not signed in and not paired, or signed in with no phone on the account. */
@@ -61,7 +68,7 @@ export function createDevicesTool(phones) {
       _meta: { "anthropic/alwaysLoad": true },
     },
     async handler(_args, { meta } = {}) {
-      const listed = await refreshAccount(phones);
+      const { listed, unread } = await refreshAccount(phones);
       const account = accountSummary();
       const unlinked = new Set((listed ?? []).filter((d) => !d.linked).map((d) => d.id));
       const devices = (await phones.statuses(meta, { unlinked })).map(({ entry: { pairing, manager }, status, lease, problem }) => ({
@@ -71,10 +78,11 @@ export function createDevicesTool(phones) {
         ...(lease ? { lease } : {}),
         ...(problem ? { problem } : {}),
       }));
+      const problem = [devices.length ? null : noPhoneProblem(account), unread].filter(Boolean).join(" ");
       return statusResult({
         ...(account ? { account } : {}),
         devices,
-        ...(devices.length ? {} : { problem: noPhoneProblem(account) }),
+        ...(problem ? { problem } : {}),
       });
     },
   };
@@ -96,7 +104,7 @@ export function createStatusTool(phones, { update = () => null } = {}) {
       _meta: { "anthropic/alwaysLoad": true },
     },
     async handler({ device } = {}) {
-      await refreshAccount(phones);
+      const { unread } = await refreshAccount(phones);
       const account = accountSummary();
       let entries;
       try {
@@ -107,7 +115,7 @@ export function createStatusTool(phones, { update = () => null } = {}) {
       const devices = await Promise.all(
         entries.map(async ({ pairing, manager }) => {
           try {
-            await manager.getClient();
+            await manager.liveClient();
             return { ...pairedDevice(pairing), connected: true };
           } catch (e) {
             return { ...pairedDevice(pairing), connected: false, problem: e.message };
@@ -117,10 +125,10 @@ export function createStatusTool(phones, { update = () => null } = {}) {
       // A phone set up again (reset, reinstalled) is a new pairing, and the old one stays offline.
       const forget = devices.length > 1 && devices.some((d) => !d.connected) ? FORGET : null;
       const problem = entries.length
-        ? [...devices.map((d, i) => d.problem && (devices.length > 1 ? `${describeHost(entries[i].pairing)}: ${d.problem}` : d.problem)), forget]
+        ? [...devices.map((d, i) => d.problem && (devices.length > 1 ? `${describeHost(entries[i].pairing)}: ${d.problem}` : d.problem)), forget, unread]
             .filter(Boolean)
             .join(" ")
-        : noPhoneProblem(account);
+        : [noPhoneProblem(account), unread].filter(Boolean).join(" ");
       // A session that opened before a phone connected never got these at its handshake.
       const instructions = phones.getInstructions();
       const newer = update();

@@ -157,4 +157,13 @@ assert.equal(unlinked.status, "offline");
 assert.match(unlinked.problem, /not connected to the server/);
 assert.equal(connects, connectsBeforeListing, "no connect to a phone the server says is not there");
 await listing.close();
+
+// ── 9. codedroid_status asks the phone now: a link that died inside the trust window is caught ─
+const status = new PhoneManager({ transportFactory: makeFakePhoneTransport, livenessMaxAgeMs: 60_000, pingTimeoutMs: 300 });
+await status.getClient();
+liveWrapper.kill();
+const connectsBeforeStatus = connects;
+assert.ok(await status.liveClient(), "a working link again");
+assert.equal(connects, connectsBeforeStatus + 1, "the dead link was pinged, not trusted, and replaced");
+await status.close();
 console.log("stale-link.test.mjs: ALL PASS");

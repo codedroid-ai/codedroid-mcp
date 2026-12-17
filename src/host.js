@@ -1,7 +1,7 @@
 /**
  * This computer's credentials for phones, kept in ~/.codedroid/host.json (dir 0700, file 0600):
  *
- *   {account: {server, email, refresh_token, access_token, expires_at, devices: [{id, model}]},
+ *   {account: {server, email, refresh_token, access_token, expires_at},
  *    pairings: [{server, host_id, token, device: {id, model}}, ...]}
  *
  * The account is this computer signed in with the user's Google account (`login`, account.js):
@@ -13,8 +13,10 @@
  * level, and is read as a list of one; the latest pairing is kept there too, so an older
  * codedroid-mcp still finds a phone.
  *
- * readHosts lists every phone this computer can reach, the account's first, as pairings: an
- * account's entry has `account: true` and no token (relay-transport.js gets an access token for it).
+ * Only credentials are kept: which phones the account has is the server's answer when asked
+ * (account.js fetchDevices), never a saved copy. readHosts lists every phone this computer can
+ * reach, the account's first (from that answer), as pairings: an account's entry has
+ * `account: true` and no token (relay-transport.js gets an access token for it).
  */
 import { randomBytes } from "crypto";
 import fs from "fs";
@@ -150,12 +152,14 @@ export function readPairings({ home = os.homedir() } = {}) {
 export function readAccount({ home = os.homedir(), env = process.env } = {}) {
   const fromEnv = env.CODEDROID_TOKEN?.trim();
   if (fromEnv) {
-    return { server: normalizeServer(env.CODEDROID_SERVER?.trim() || DEFAULT_SERVER), refresh_token: fromEnv, fromEnv: true, devices: [] };
+    return { server: normalizeServer(env.CODEDROID_SERVER?.trim() || DEFAULT_SERVER), refresh_token: fromEnv, fromEnv: true };
   }
   const account = readHostFile(home).account;
   if (!account?.refresh_token || !account.server) return null;
+  // A phone list saved by an older version is not read: the server's answer is the only one.
+  const { devices: _devices, ...credentials } = account;
   try {
-    return { ...account, server: normalizeServer(account.server), devices: Array.isArray(account.devices) ? account.devices : [] };
+    return { ...credentials, server: normalizeServer(account.server) };
   } catch (e) {
     return null;
   }
@@ -166,7 +170,8 @@ export function saveAccount(account, { home = os.homedir() } = {}) {
   const saved = readHostFile(home);
   const { account: _, ...rest } = saved;
   if (account?.fromEnv) return;
-  writeHostFile(account ? { ...rest, account } : rest, home);
+  const { devices: _devices, ...credentials } = account ?? {};
+  writeHostFile(account ? { ...rest, account: credentials } : rest, home);
 }
 
 /** An account's phone as a pairing entry: reached with an access token, not a host token. */
@@ -176,12 +181,12 @@ export function accountHost(account, device) {
 
 /**
  * Every phone this computer reaches, the account's phones first, then the pairings with any other
- * phone. [accountDevices] is the account's phone list to use instead of the saved one (the daemon
- * keeps a fresh one). Empty when this computer is neither signed in with a phone nor paired.
+ * phone. [accountDevices] is the account's phone list as the server just gave it (fetchDevices);
+ * without it, only the pairings. Empty when this computer is neither signed in with a phone nor paired.
  */
-export function readHosts({ home = os.homedir(), env = process.env, accountDevices } = {}) {
+export function readHosts({ home = os.homedir(), env = process.env, accountDevices = [] } = {}) {
   const account = readAccount({ home, env });
-  const devices = account ? (accountDevices ?? account.devices).filter((d) => d?.id) : [];
+  const devices = account ? accountDevices.filter((d) => d?.id) : [];
   const own = new Set(devices.map((d) => String(d.id)));
   return [
     ...devices.map((d) => accountHost(account, d)),
@@ -229,9 +234,9 @@ export function findHost(hosts, selector) {
   throw new Error(`No paired phone is "${selector}". ${paired}`);
 }
 
-/** Forgets the pairing [selector] names (findHost); resolves the one removed. */
-export function unpair(selector, { home = os.homedir() } = {}) {
-  const removed = findHost(readHosts({ home }), selector);
+/** Forgets the pairing [selector] names (findHost) among the account's phones ([accountDevices]) and the pairings; resolves the one removed. */
+export function unpair(selector, { home = os.homedir(), accountDevices } = {}) {
+  const removed = findHost(readHosts({ home, accountDevices }), selector);
   if (removed.account) {
     throw new Error(
       `${describeHost(removed)} is reached through your account, not a pairing: account.js removeDevice removes it.`,

@@ -209,9 +209,9 @@ npx -y @codedroid/mcp logout
 on its own line, a code, opens the link in your browser (`--no-browser` to only print it), and waits
 while you check that the page shows the same code and sign in. Then it connects to the account's
 phones, so each one asks to allow this computer while you are there. From then on every phone signed in to CodeDroid with that account is reached,
-with nothing to pair, including phones signed in later: the daemon reads the account's phones when
-it starts and every five minutes, and `codedroid_devices` and `codedroid_status` read them again
-when called. `setup` runs `login` first unless `--no-login` is passed or there is no terminal to
+with nothing to pair, including phones signed in later. Which phones the account has is never
+saved: the daemon asks the server when it starts, whenever `codedroid_devices` or `codedroid_status`
+is called, and when a call names a phone the last answer did not list. `setup` runs `login` first unless `--no-login` is passed or there is no terminal to
 sign in from.
 
 The server keeps one login per computer, named after it, and the phone shows it in **Settings →
@@ -219,7 +219,8 @@ Computers** like a paired computer: tap **Allow** once when the computer first c
 **Remove** to end the login. `logout` ends it from the computer. Pairings made with a code stay
 either way. A login unused for 30 days lapses; run `login` again.
 
-The account is kept in `~/.codedroid/host.json` beside the pairings, readable only by your user. In
+The account's login is kept in `~/.codedroid/host.json` beside the pairings, readable only by your
+user; its phones are not. In
 CI, set `CODEDROID_TOKEN` instead (see [CI](#ci-replay-flows-from-github-actions)).
 
 ## Manage access
@@ -868,7 +869,7 @@ phones, or call `codedroid_status` from your agent to diagnose a connection prob
 | Problem | Action |
 | --- | --- |
 | Computer is not signed in or paired, or the login or pairing was removed | Run `npx -y @codedroid/mcp login`, or plug the phone in with USB debugging on and run `npx -y @codedroid/mcp setup`. |
-| Signed in, but no phone is listed | On the phone, open CodeDroid signed in with the same Google account, online. The daemon lists the account's phones again within five minutes; `codedroid_devices` and `status` list them at once. |
+| Signed in, but no phone is listed | On the phone, open CodeDroid signed in with the same Google account, online. `codedroid_devices`, `status` and any call that names the phone ask the server again at once. |
 | `setup` waits for sign-in | On the phone, tap send in CodeDroid and sign in with Google. |
 | `setup` says the phone blocked installing over USB | Turn on **Install via USB** in Developer options (some Xiaomi and Oppo phones), then run it again. |
 | Phone is not connected | Open CodeDroid, check its internet connection and sign-in, and enable **Allow computers to connect**. |
@@ -900,9 +901,11 @@ localabstract:<socket>`). No server, sign-in or pairing is in between, and calls
 (about 50 ms for `get_screen` against 130 ms through the relay on the same phone). The phone
 accepts that socket only from adb, and asks nothing: adb's own authorization on the phone is the
 consent, as it is for `setup`. It needs a CodeDroid version with the local link, its
-Accessibility on, and **Allow computers to connect** on. The daemon reads `adb devices` every 10 s,
-so a phone plugged in shows up by itself; a phone also on your account or paired is one phone,
-reached over adb while it is plugged in and through the relay otherwise. A phone refused on the
+Accessibility on, and **Allow computers to connect** on. The daemon asks the phones on adb when it
+starts, when `codedroid_devices` or `codedroid_status` is called, and when a call names a phone it
+does not know. Before each connection it only reads `adb devices`, so a phone unplugged since goes
+through the relay and no phone on adb holds the connection up; a phone also on your account or paired is one
+phone, reached over adb while it is plugged in and through the relay otherwise. A phone refused on the
 device (Stop) is not retried through the relay. `--no-adb` turns this off with the `adb` tool.
 
 All clients on a computer share a local daemon and its connection to each paired phone. The

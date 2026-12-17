@@ -7,6 +7,7 @@
  * an adb or a daemon; the CLI wires the real ones in (index.js).
  */
 import os from "os";
+import { fetchDevices } from "./account.js";
 import { adbLocations } from "./adb-tool.js";
 import { LOGIN_STEP, NO_ACCOUNT_PHONE, PAIRING_STEPS, describeHost, readAccount, readDaemonToken, readHosts } from "./host.js";
 import { clients } from "./setup.js";
@@ -24,7 +25,7 @@ const fix = (name, detail, how) => ({ name, ok: false, detail, fix: how });
  * @param {() => Promise<{ok: boolean, output: string, where?: string}>} probes.adbDevices  `adb devices -l`
  * @param {() => string|null} probes.daemonToken  host.js readDaemonToken; throws when the file is bad
  * @param {() => object|null} [probes.account]  host.js readAccount: the account this computer is signed in with
- * @param {() => object[]} probes.pairings  host.js readHosts: the account's phones and the pairings
+ * @param {() => Promise<object[]>} probes.pairings  host.js readHosts: the account's phones as the server lists them now, and the pairings
  * @param {() => Promise<string|null>} [probes.latestVersion]  the newest version on npm, asked now
  * @param {() => Promise<object|null>} probes.daemonHealth  the running daemon's /health, with `proven` (daemon-proof.js checkDaemon)
  * @param {() => Promise<object|null>} probes.phoneStatus  codedroid_status's result, connecting; null when it cannot run
@@ -87,7 +88,7 @@ export async function collectDoctorReport(probes) {
       : fix("Account", "not signed in", LOGIN_STEP),
   );
   try {
-    pairings = probes.pairings();
+    pairings = await probes.pairings();
     const own = pairings.filter((h) => h.account);
     const paired = pairings.filter((h) => !h.account);
     const detail = [
@@ -102,7 +103,7 @@ export async function collectDoctorReport(probes) {
         : fix("Known phones", account ? "no phone is on the account, and none is paired" : "this computer is not paired with a phone", account ? NO_ACCOUNT_PHONE : PAIRING_STEPS),
     );
   } catch (e) {
-    push(fix("Known phones", e.message.split("\n")[0], "Fix or delete ~/.codedroid/host.json, then sign in or pair again."));
+    push(fix("Known phones", e.message.split("\n")[0], "Check this computer is online and signed in; if ~/.codedroid/host.json is damaged, delete it, then sign in or pair again."));
   }
 
   // Asking the phones starts the daemon when it is not running, so the daemon is checked after.
@@ -206,7 +207,10 @@ export function realProbes({ daemonHealth, phoneStatus, env = process.env, run }
     daemonToken: () => readDaemonToken({ home: os.homedir() }),
     account: () => readAccount(),
     latestVersion: async () => (await checkForUpdate({ env, ttlMs: 0 }))?.latest ?? null,
-    pairings: () => readHosts(),
+    pairings: async () => {
+      const account = readAccount();
+      return readHosts({ accountDevices: account ? await fetchDevices(account) : [] });
+    },
     daemonHealth,
     phoneStatus,
     clients: () => clients(),

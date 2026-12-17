@@ -4,7 +4,9 @@
  *
  * Each pairing has its own PhoneManager: its own link, reconnects and screen queue, so phones
  * connect and drop independently and calls to different phones run side by side. host.json is
- * read again on every request, so pair and unpair take effect without restarting the daemon.
+ * read again on every request, so pair and unpair take effect without restarting the daemon. The
+ * account's phones are the server's last answer (daemon.js): a call that names a phone not on it
+ * has the server and adb asked again before it is refused.
  *
  * Lists (tools, prompts, resources) merge what every connected phone answers. Anything else goes
  * to one phone, named by the `device` argument added to each phone tool and prompt, or by
@@ -95,6 +97,9 @@ export class Phones {
     this.onNotification = null;
     /** Set by the daemon: a phone (re)connected, so its tools may be new to a session. */
     this.onConnected = null;
+    /** Set by the daemon: the account's phones asked of the server now (its list, or null), and adb read again. */
+    this.refreshAccount = null;
+    this.rescan = null;
   }
 
   /** Brings the managers in line with host.json: one per pairing, closing those of removed or replaced pairings. */
@@ -131,6 +136,25 @@ export class Phones {
     return [this._entries.get(deviceKey(findHost(entries.map((e) => e.pairing), selector)))];
   }
 
+  /** select, with the server and adb asked again when [selector] names no phone on the last answer. */
+  async find(selector) {
+    return this._again(selector, () => this.select(selector));
+  }
+
+  /**
+   * [pick]'s answer; when it throws for a named [device], or with no phone known at all, again after
+   * the server (refreshAccount) and adb (rescan) are asked; both set by the daemon.
+   */
+  async _again(device, pick) {
+    try {
+      return pick();
+    } catch (e) {
+      if ((!device && this._entries.size) || !this.refreshAccount) throw e;
+    }
+    await Promise.all([this.refreshAccount(), this.rescan?.()]);
+    return pick();
+  }
+
   /** {paired, connected} counts, and one state for them all as /health shows it. */
   summary() {
     const states = this.sync().map((e) => e.manager.state);
@@ -140,8 +164,11 @@ export class Phones {
 
   /** What a new session waits on: resolves once any phone is connected, rejects when none can be. */
   async connect() {
-    const entries = this.sync();
-    if (!entries.length) throw new Error(`This computer is not paired with a phone. ${PAIRING_STEPS}`);
+    const entries = await this._again(undefined, () => {
+      const synced = this.sync();
+      if (!synced.length) throw new Error(`This computer is not paired with a phone. ${PAIRING_STEPS}`);
+      return synced;
+    });
     try {
       await Promise.any(entries.map((e) => e.manager.getClient()));
     } catch (e) {
@@ -176,7 +203,7 @@ export class Phones {
     }
 
     const { device, params } = unwrap(method, request.params);
-    const entry = this._target(entries, device);
+    const entry = await this._again(device, () => this._target(this.sync(), device));
     const send = async () => {
       let client;
       try {
@@ -200,8 +227,8 @@ export class Phones {
    * that cannot be reached rejects with a RoutingError, as a single call would.
    */
   async withPhone(device, fn, { timeout = 120_000, meta } = {}) {
+    const entry = await this._again(device, () => this._target(this.sync(), device));
     const entries = this.sync();
-    const entry = this._target(entries, device);
     return entry.manager.runExclusive(async () => {
       let client;
       try {

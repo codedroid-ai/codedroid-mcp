@@ -104,7 +104,7 @@ const noSleep = async () => {};
 delete process.env.CODEDROID_TOKEN;
 
 try {
-  // ── login: the link and code are shown, polling waits, the account is kept with its phones ──
+  // ── login: the link and code are shown, polling waits, the account's credentials are kept, never its phones ──
   {
     const server = await fakeServer({ approveAfter: 2, slowDownAt: 2 });
     server.devices = [{ id: "dev-1", model: "Pixel 9", linked: true }, { id: "dev-2", model: null, linked: false }];
@@ -120,20 +120,23 @@ try {
     assert.equal(server.polls, 3, "pending, slow_down, then the tokens");
     assert.equal(account.email, ALICE);
     assert.equal(account.refresh_token, "cdmcp_r_1");
-    assert.deepEqual(account.devices.map((d) => d.id), ["dev-1", "dev-2"]);
+    assert.equal(account.devices, undefined, "login lists no phones: they are asked for when needed");
 
     const saved = readAccount({ home, env: {} });
     assert.equal(saved.server, server.url);
     assert.equal(saved.refresh_token, "cdmcp_r_1");
-    assert.deepEqual(saved.devices.map((d) => [d.id, d.model]), [["dev-1", "Pixel 9"], ["dev-2", null]]);
+    assert.equal(saved.devices, undefined);
+    assert.ok(!("devices" in JSON.parse(fs.readFileSync(hostFilePath(home), "utf8")).account), "no phone list is written");
+    assert.deepEqual((await fetchDevices(saved, { home })).map((d) => [d.id, d.model]), [["dev-1", "Pixel 9"], ["dev-2", null]]);
+    assert.ok(!("devices" in JSON.parse(fs.readFileSync(hostFilePath(home), "utf8")).account), "nor after listing them");
     if (process.platform !== "win32") assert.equal(fs.statSync(hostFilePath(home)).mode & 0o777, 0o600, "the account is a credential");
 
     // The account's phones are this computer's hosts, with no token of their own, before any pairing.
     saveHosts([{ server: server.url, host_id: "h", token: "t", device: { id: "dev-2", model: "Pixel 8" } }, { server: server.url, host_id: "h3", token: "t3", device: { id: "dev-3", model: "Pixel 7" } }], { home });
-    const hosts = readHosts({ home, env: {} });
+    const hosts = readHosts({ home, env: {}, accountDevices: await fetchDevices(saved, { home }) });
     assert.deepEqual(hosts.map((h) => [h.device.id, !!h.account, h.token]), [["dev-1", true, null], ["dev-2", true, null], ["dev-3", false, "t3"]], "a pairing with a phone on the account gives way to the account");
     assert.equal(readAccount({ home, env: {} }).refresh_token, "cdmcp_r_1", "saving pairings keeps the account");
-    assert.deepEqual(readHosts({ home, env: {}, accountDevices: [{ id: "dev-9", model: "Fold" }] }).map((h) => h.device.id), ["dev-9", "dev-2", "dev-3"], "the daemon's fresh list replaces the saved one");
+    assert.deepEqual(readHosts({ home, env: {} }).map((h) => h.device.id), ["dev-2", "dev-3"], "without the server's list, only the pairings");
 
     // A valid access token is reused; one about to lapse is renewed in place and kept.
     assert.equal(await accessToken(saved, { home }), accessTokenFor(ALICE));
@@ -161,7 +164,7 @@ try {
   {
     const server = await fakeServer();
     const home = newHome();
-    const account = { server: server.url, email: ALICE, refresh_token: "cdmcp_r_old", access_token: "x", expires_at: 0, devices: [] };
+    const account = { server: server.url, email: ALICE, refresh_token: "cdmcp_r_old", access_token: "x", expires_at: 0 };
     saveAccount(account, { home });
     await assert.rejects(accessToken({ ...account }, { home }), (e) => e instanceof LoginLapsedError && /login/.test(e.message));
     assert.equal(readAccount({ home, env: {} }), null, "a login the server no longer knows is dropped");
@@ -190,7 +193,7 @@ try {
     server.expectAccess = accessTokenFor(ALICE, 2);
     assert.deepEqual((await fetchDevices(account, { home })).map((d) => d.id), ["dev-ci"]);
     assert.ok(!fs.existsSync(hostFilePath(home)), "an environment token writes nothing");
-    assert.deepEqual(readHosts({ home, env, accountDevices: account.devices }).map((h) => [h.device.id, h.account]), [["dev-ci", true]]);
+    assert.deepEqual(readHosts({ home, env, accountDevices: await fetchDevices(account, { home }) }).map((h) => [h.device.id, h.account]), [["dev-ci", true]]);
     assert.throws(() => readAccount({ home, env: { CODEDROID_TOKEN: "x", CODEDROID_SERVER: "http://evil.example.com" } }), /plaintext/, "a plaintext server off this machine is refused");
     await server.close();
   }
@@ -220,7 +223,7 @@ try {
     const home = newHome();
     saveHosts([{ server: server.url, host_id: "h-2", token: "t-2", device: { id: "dev-2", model: "moto g" } }], { home });
     const signedIn = { access_token: accessTokenFor(ALICE), expires_at: Date.now() + 3_600_000 };
-    saveAccount({ server: server.url, email: ALICE, refresh_token: server.liveRefresh, ...signedIn, devices: [] }, { home });
+    saveAccount({ server: server.url, email: ALICE, refresh_token: server.liveRefresh, ...signedIn }, { home });
     const env = { ...process.env, HOME: home, USERPROFILE: home };
     const unpairCli = (phone) =>
       new Promise((resolve) =>
@@ -232,7 +235,6 @@ try {
     const removed = await unpairCli("moto");
     assert.equal(removed.code, 0, removed.stderr);
     assert.match(removed.stdout, /Removed moto g \(dev-2\) from your account's phones/);
-    assert.deepEqual(readAccount({ home, env: {} }).devices.map((d) => d.id), ["dev-1"]);
     assert.deepEqual(readPairings({ home }), []);
     await server.close();
   }
@@ -242,10 +244,11 @@ try {
     const home = newHome();
     const pairing = (id) => ({ server: "https://orchestrator.example.com", host_id: `h-${id}`, token: `t-${id}`, device: { id, model: null } });
     saveHosts([pairing("dev-2"), pairing("dev-3"), pairing("dev-4")], { home });
-    saveAccount({ server: "https://orchestrator.example.com", email: ALICE, refresh_token: "r", devices: [{ id: "dev-2", model: "Pixel 8" }] }, { home });
-    assert.equal(unpair("dev-4", { home }).device.id, "dev-4");
+    saveAccount({ server: "https://orchestrator.example.com", email: ALICE, refresh_token: "r" }, { home });
+    const accountDevices = [{ id: "dev-2", model: "Pixel 8" }];
+    assert.equal(unpair("dev-4", { home, accountDevices }).device.id, "dev-4");
     assert.deepEqual(readPairings({ home }).map((h) => h.device.id), ["dev-2", "dev-3"], "the pairing with a phone also on the account stays");
-    assert.throws(() => unpair("dev-2", { home }), /reached through your account/);
+    assert.throws(() => unpair("dev-2", { home, accountDevices }), /reached through your account/);
     assert.deepEqual(readPairings({ home }).map((h) => h.device.id), ["dev-2", "dev-3"]);
     assert.equal(readAccount({ home, env: {} }).refresh_token, "r", "unpair keeps the account");
   }
@@ -254,7 +257,7 @@ try {
   {
     const server = await fakeServer();
     const home = newHome();
-    saveAccount({ server: server.url, email: ALICE, refresh_token: "cdmcp_r_saved", devices: [] }, { home });
+    saveAccount({ server: server.url, email: ALICE, refresh_token: "cdmcp_r_saved" }, { home });
     const out = await logout({ home, env: { CODEDROID_TOKEN: "cdmcp_r_ci", CODEDROID_SERVER: server.url } });
     assert.equal(out.fromEnv, true);
     assert.deepEqual(server.revoked, ["cdmcp_r_ci"]);
@@ -262,30 +265,41 @@ try {
     await server.close();
   }
 
-  // ── The daemon: a hanging server never holds up its start; the phone list follows the login ──
+  // ── The daemon: a hanging server never holds up its start; the phone list is the server's, for this login ──
   {
     const home = newHome();
     const offline = () => { throw new Error("no phone in this test"); };
     const hang = () => new Promise(() => {});
-    saveAccount({ server: "https://orchestrator.example.com", email: ALICE, refresh_token: "r-a", devices: [] }, { home });
-    let started = Date.now();
+    saveAccount({ server: "https://orchestrator.example.com", email: ALICE, refresh_token: "r-a" }, { home });
+    const started = Date.now();
     let daemon = await startDaemon({ port: 0, home, phoneTransportFactory: offline, accountDevices: hang, accountStartupWaitMs: 100 });
-    assert.ok(Date.now() - started < 3_000, "no phones saved: the start waits, within its bound");
+    assert.ok(Date.now() - started < 3_000, "the start waits for the server, within its bound");
+    assert.deepEqual(daemon.phones.select(), [], "nothing saved stands in for the server's answer");
     await daemon.close();
 
-    saveAccount({ server: "https://orchestrator.example.com", email: ALICE, refresh_token: "r-a", devices: [{ id: "dev-saved", model: null }] }, { home });
-    started = Date.now();
-    daemon = await startDaemon({ port: 0, home, phoneTransportFactory: offline, accountDevices: hang, accountStartupWaitMs: 60_000 });
-    assert.ok(Date.now() - started < 3_000, "phones saved: the start does not wait on the server");
-    assert.deepEqual(daemon.phones.select().map((e) => e.pairing.device.id), ["dev-saved"]);
+    // The server down at start and up later: a new session has it asked again, not told "not paired".
+    let up = false;
+    const flaky = async () => { if (!up) throw new Error("down"); return [{ id: "dev-a", model: null }]; };
+    daemon = await startDaemon({ port: 0, home, phoneTransportFactory: offline, accountDevices: flaky });
+    await assert.rejects(daemon.phones.connect(), /not paired with a phone/, "down: the account has no phone to offer");
+    up = true;
+    await assert.rejects(daemon.phones.connect(), /no phone in this test/, "up: its phone is found and tried");
     await daemon.close();
 
-    saveAccount({ server: "https://orchestrator.example.com", email: ALICE, refresh_token: "r-a", devices: [] }, { home });
-    daemon = await startDaemon({ port: 0, home, phoneTransportFactory: offline, accountDevices: async () => [{ id: "dev-a", model: null }] });
+    const lists = { "r-a": [{ id: "dev-a", model: null }], "r-b": [{ id: "dev-b", model: null }] };
+    let reads = 0;
+    const listed = async () => (reads++, lists[readAccount({ home, env: {} }).refresh_token]);
+    daemon = await startDaemon({ port: 0, home, phoneTransportFactory: offline, accountDevices: listed });
     try {
       assert.deepEqual(daemon.phones.select().map((e) => e.pairing.device.id), ["dev-a"], "the list read at start");
-      saveAccount({ server: "https://orchestrator.example.com", email: "bob@example.com", refresh_token: "r-b", devices: [{ id: "dev-b", model: null }] }, { home });
-      assert.deepEqual(daemon.phones.select().map((e) => e.pairing.device.id), ["dev-b"], "another login: its own phones, not the last one's");
+      lists["r-a"] = [...lists["r-a"], { id: "dev-new", model: "Pixel 9" }];
+      const before = reads;
+      assert.deepEqual((await daemon.phones.find("dev-new")).map((e) => e.pairing.device.id), ["dev-new"], "a phone named but not on the last answer: the server is asked again");
+      assert.equal(reads, before + 1);
+      await assert.rejects(daemon.phones.find("dev-gone"), /No paired phone is "dev-gone"/, "one the server does not list either is refused");
+      saveAccount({ server: "https://orchestrator.example.com", email: "bob@example.com", refresh_token: "r-b" }, { home });
+      assert.deepEqual(daemon.phones.select(), [], "another login: not the last one's phones");
+      assert.deepEqual((await daemon.phones.find("dev-b")).map((e) => e.pairing.device.id), ["dev-b"], "but its own, from the server");
     } finally {
       await daemon.close();
     }

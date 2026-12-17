@@ -68,7 +68,7 @@ export function openBrowser(url, { platform = process.platform, spawner = spawn 
 /**
  * Signs this computer in: asks the server for a code, shows it and the link (opening the browser
  * unless [open] is false), waits for the sign-in, and keeps the account in host.json unless
- * [save] is false. Resolves the account, with the phones on it.
+ * [save] is false. Resolves the account.
  *
  * @param {object} [options]
  * @param {string} [options.server]
@@ -127,11 +127,6 @@ export async function login({
       if (polled.status === 200 && polled.body?.access_token && polled.body.refresh_token) {
         const account = accountFromTokens(base, polled.body, now());
         if (save) saveAccount(account, { home });
-        try {
-          account.devices = await fetchDevices(account, { fetch, home, save, now });
-        } catch (e) {
-          log(`Signed in, but the devices could not be listed yet: ${e.message}`);
-        }
         return account;
       }
       const error = polled.body?.error;
@@ -155,7 +150,6 @@ function accountFromTokens(server, tokens, nowMs) {
     refresh_token: tokens.refresh_token,
     access_token: tokens.access_token,
     expires_at: nowMs + Math.max(0, Number(tokens.expires_in) || 0) * 1000,
-    devices: [],
   };
 }
 
@@ -241,8 +235,8 @@ async function send(account, path, { method = "GET", fetch, home, now, save, tim
 }
 
 /**
- * The account's phones from the server, [{id, model, linked, last_seen?}], kept in host.json as the account's
- * (unless [save] is false or the account came from the environment).
+ * The account's phones as the server lists them now, [{id, model, linked, last_seen?}]: asked each
+ * time, never kept. [save] keeps a renewed access token, and the email when the server first says it.
  */
 export async function fetchDevices(account, { fetch = globalThis.fetch, home = os.homedir(), now = Date.now, save = true } = {}) {
   const { status, body } = await send(account, "/v1/mcp/devices", { fetch, home, now, save });
@@ -256,9 +250,10 @@ export async function fetchDevices(account, { fetch = globalThis.fetch, home = o
   const devices = body.devices
     .filter((d) => d?.id)
     .map((d) => ({ id: String(d.id), model: d.model ?? null, linked: !!d.linked, ...(d.last_seen ? { last_seen: d.last_seen } : {}) }));
-  account.devices = devices;
-  if (body.account && !account.email) account.email = body.account;
-  if (save && !account.fromEnv) saveAccount(account, { home });
+  if (body.account && !account.email) {
+    account.email = body.account;
+    if (save && !account.fromEnv) saveAccount(account, { home });
+  }
   return devices;
 }
 
@@ -276,8 +271,6 @@ export async function removeDevice(account, id, { fetch = globalThis.fetch, home
     throw new Error(`The CodeDroid server at ${account.server} did not remove it: it is already gone, or the server cannot remove phones yet.`);
   }
   if (status !== 204) throw new Error(`The CodeDroid server at ${account.server} could not remove the phone (HTTP ${status}).`);
-  account.devices = account.devices.filter((d) => d.id !== id);
-  if (!account.fromEnv) saveAccount(account, { home });
   saveHosts(readPairings({ home }).filter((h) => deviceKey(h) !== id), { home });
 }
 
