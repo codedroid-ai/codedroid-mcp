@@ -39,10 +39,11 @@ could not reach is marked `?` and confirmed in the first run.
 - Where state shows. In Compose apps `disabled`, `checked` and `selected` sit on the clickable
   parent line, and the words on an indented child line.
 - Traps: a selected tab is not clickable, so a tap on it is refused; the keyboard covers the tab bar
-  once a field takes focus; `get_screen` cuts text at 120 characters; lists longer than the screen
-  hide rows (search beats scrolling); content that loads a moment after a tab opens; one spot that
-  is a different control in different states; a dialog that closes itself and leaves a different
-  control under the next tap; times written with a narrow no-break space before "a.m." or "PM".
+  once a field takes focus; `get_screen` cuts text at 120 characters unless given `max_text`; lists
+  longer than the screen hide rows (search beats scrolling); content that loads a moment after a tab
+  opens; one spot that is a different control in different states; a dialog that closes itself and
+  leaves a different control under the next tap; times written with a narrow no-break space before
+  "a.m." or "PM".
 - Controls one tap from harm: delete, clear all, remove, sign out, purchase. Tests must never tap
   them on data the test did not make.
 - One-time sheets and first-run screens a fresh account sees, and what dismisses them, including

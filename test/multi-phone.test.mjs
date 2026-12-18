@@ -52,7 +52,8 @@ function fakePhone(pairing) {
   );
   phone.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
-      { name: "tap", inputSchema: { type: "object", properties: { node: { type: "number" } } } },
+      // The Pixel's app is newer: its tap has an option the XPS, listed first, does not know.
+      { name: "tap", inputSchema: { type: "object", properties: { node: { type: "number" }, ...(id === PIXEL.device.id ? { newer: { type: "integer" } } : {}) } } },
       { name: "get_task", inputSchema: { type: "object", properties: {} } },
     ],
   }));
@@ -102,6 +103,7 @@ try {
     assert.equal(tool.inputSchema.properties.device.type, "string", `${tool.name} takes device`);
   }
   assert.deepEqual(tools[0].inputSchema.properties.node, { type: "number" }, "the phone's own arguments are kept");
+  assert.deepEqual(tools[0].inputSchema.properties.newer, { type: "integer" }, "an option only a later phone has is offered");
 
   // ── Calls reach the phone they name, which never sees `device` ──────
   assert.equal(text(await client.callTool({ name: "tap", arguments: { device: XPS.device.id, node: 1 } })), 'XPS Googlebook: tap {"node":1}');

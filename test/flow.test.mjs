@@ -203,6 +203,17 @@ assert.deepEqual(stepsForCall("notifications", {}), [], "a read is not a step");
   }
 }
 
+// ── Reading the screen for an assertion asks for every text whole ───────────
+{
+  const long = `${"x".repeat(200)}END`;
+  const phone = fakePhone({
+    get_screen: ({ max_text = 120 }) => ({ content: [{ type: "text", text: `app: A (a) 1080x2400\n[1] TextView "${long.slice(0, max_text)}" (1,2)` }] }),
+  });
+  const run = await runFlow(parseFlow("- scrollUntilVisible:\n    element: END\n"), phone.call);
+  assert.equal(run.ok, true);
+  assert.equal(run.steps[0].detail, "after 0 swipes");
+}
+
 // ── A failing step stops the run; an optional one only warns ────────────────
 {
   const phone = fakePhone({

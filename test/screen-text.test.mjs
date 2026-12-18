@@ -97,6 +97,33 @@ assert.equal(filterScreen("Nothing on screen passed the visibility filter", { in
   ]);
 }
 
+// ── A text with line breaks is one element: filters and diffs keep or drop it whole ──
+{
+  const answer = (end) => [
+    "app: Assistant (com.assistant) 1080x2400",
+    "cut: elements marked text_cut or desc_cut=shown/total show only the start; get_screen with max_text=512 shows all of it",
+    "[1] ScrollView scrollable (540,1200)",
+    '  [2] TextView "第一步 "4 元"',
+    "",
+    "[1] 脚注 clickable",
+    `${end}" text_cut=120/512 id=tv_tts_content long_clickable (540,900)`,
+    '[3] TextView "plain',
+    'label" (540,1500)',
+    '[4] Button "Copy" clickable (540,1800)',
+  ].join("\n");
+  const text = answer("目标是至");
+  const { header, elements } = parseScreen(text);
+  assert.equal(header.length, 2, "the cut note is a header line");
+  assert.deepEqual(elements.map((e) => e.node), [1, 2, 3, 4]);
+  assert.equal(elements.map((e) => e.line).join("\n"), text.split("\n").slice(2).join("\n"), "nothing is lost");
+  const shown = filterScreen(text, { interactive_only: true });
+  assert.ok(shown.includes('目标是至" text_cut=120/512 id=tv_tts_content long_clickable'), "the whole element, with its mark");
+  assert.ok(!shown.includes("label"), "a dropped element leaves no line behind");
+  assert.match(shown, /\(3 of 4 elements shown/);
+  assert.match(diffScreen(text, answer("总价 46 元")), /1 added, 1 removed, 3 unchanged:/, "a change on a later line is a change");
+  assert.equal(elementByNode(text, 2).id, "tv_tts_content");
+}
+
 // ── ScreenOptions: per device, first read full, then diffs; images untouched ──
 {
   const options = new ScreenOptions();

@@ -216,6 +216,7 @@ The device's screen as numbered elements (node), with the app in front and what 
 | `diff` | boolean |  | Only what changed since your last get_screen on this phone: + added lines, - removed lines, and the count unchanged. An unchanged screen is one line. Your first read in a session is always the full screen. |
 | `interactive_only` | boolean |  | Only the elements you could act on (clickable, editable, checkable, scrollable, focused, selected), the labels inside them, and the header. Node numbers stay the phone's. Use it on long screens; read without it when a label you expect is missing. |
 | `max_depth` | integer |  | Leave out elements nested deeper than this many levels. (min 1) |
+| `max_text` | integer |  | Characters shown of each text. One marked text_cut=shown/total is longer: read again with max_text of at least total (min 1, default `120`) |
 | `screenshot` | boolean |  | Also return a screenshot |
 
 ### `get_task`

@@ -316,7 +316,8 @@ async function runPass({ device, link, withTask, apk, serial: givenSerial, outDi
     expect((await ok("wait_for", { package: SETTINGS })).json?.met === true, "Settings did not come to the front");
   };
 
-  const tools = new Set((await client.listTools()).tools.map((t) => t.name));
+  const listed = (await client.listTools()).tools;
+  const tools = new Set(listed.map((t) => t.name));
   /** A check of a tool this phone lists; one it does not is skipped, saying so. */
   const phoneCheck = (tool, what, fn) =>
     check(tool, what, () => (tools.has(tool) ? fn() : `not in tools/list: CodeDroid ${info?.app_version_name ?? ""} on this phone lacks it`));
@@ -390,6 +391,16 @@ async function runPass({ device, link, withTask, apk, serial: givenSerial, outDi
       await ok("get_screen");
       const diff = (await ok("get_screen", { diff: true })).text;
       expect(diff.split("\n").length <= 3, `diff of an unchanged screen: ${diff.slice(0, 200)}`);
+    });
+    await check("get_screen", "marks text it cuts, and max_text reads it whole", async () => {
+      if (!listed.find((t) => t.name === "get_screen").inputSchema.properties?.max_text) {
+        return `no max_text: CodeDroid ${info?.app_version_name ?? ""} on this phone cuts at 120 characters without a mark`;
+      }
+      const cut = (await ok("get_screen", { max_text: 2 })).text;
+      const longest = Number(/^cut: .*max_text=(\d+)/m.exec(cut)?.[1]);
+      expect(longest > 2 && /_cut=2\/\d+/.test(cut), `nothing marked as cut: ${cut.slice(0, 300)}`);
+      const whole = (await ok("get_screen", { max_text: longest })).text;
+      expect(!/_cut=\d+\/\d+/.test(whole), `still cut at max_text ${longest}: ${whole.slice(0, 300)}`);
     });
     await check("take_screenshot", "returns a JPEG", async () => {
       const { result } = await ok("take_screenshot");
