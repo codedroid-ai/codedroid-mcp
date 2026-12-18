@@ -397,6 +397,23 @@ and where to go from them (`/app-e2e`, `screencast`, `doctor`). `setup` exits wi
 could not be set up, a device on adb isn't set up (signed out, declined outside a terminal, failed,
 or a device it couldn't use), or no device connected.
 
+### Adaptive screen test page
+
+```bash
+npx -y @codedroid/mcp adaptive report <result.json> [out.html]
+```
+
+The `adaptive-screen-test` skill writes its marks to `adaptive/report.json` and runs this. It writes
+one self-contained HTML page (no script, nothing loaded from the network) to `out.html`, or beside the
+JSON with the same name, in the style of the e2e report page (same palette and Auto / Light / Dark
+switch): a summary card with the tier, what blocks the next one, the tier ladder and a pass / fail /
+risk / n/a bar, then each tier's rows, fails first, with their evidence. The tier is worked out from the marks, never read from the
+file, and the command prints it: a tier counts as reached only when every one of its rows was scanned and
+none fails. The JSON is `{app, version?, targetSdk?, uiStack?, date?, rows}`,
+each row `{tier: 3 | 2 | 1 | "layout", id, point, mark: "pass" | "fail" | "risk" | "n/a" | "not
+scanned", evidence?}`. Exit 1 when the file is missing or malformed (each problem printed), no Tier 3 row was
+scanned, the page would overwrite the JSON, or the page cannot be written; 2 on bad usage. It needs no phone, daemon or network.
+
 ### Quality report for an app's e2e folder
 
 ```bash

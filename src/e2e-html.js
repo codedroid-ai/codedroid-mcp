@@ -19,7 +19,7 @@ const tr = (cells, attr = "") => `<tr${attr}>${cells.map((c) => `<td>${c}</td>`)
 const TONE = { approved: "pass", repair: "warn", unresolved: "warn", question: "ask", invalid: "fail" };
 const who = (by) => (by === "independent" ? "independent agent" : by === "same" ? "same agent" : by === "user" ? "the user" : "");
 // The light / dark switch in the top bar: radios the stylesheet reads with :has(), so it works without a script.
-const THEME = `<div class="theme" role="radiogroup" aria-label="Theme">${["Auto", "Light", "Dark"].map((t) => `<input type="radio" name="theme" id="theme-${t.toLowerCase()}"${t === "Auto" ? " checked" : ""}><label for="theme-${t.toLowerCase()}">${t}</label>`).join("")}</div>`;
+export const THEME = `<div class="theme" role="radiogroup" aria-label="Theme">${["Auto", "Light", "Dark"].map((t) => `<input type="radio" name="theme" id="theme-${t.toLowerCase()}"${t === "Auto" ? " checked" : ""}><label for="theme-${t.toLowerCase()}">${t}</label>`).join("")}</div>`;
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
 
 // `extra` is more [name, sha256] pairs for a page, such as the screenshots a report page embeds.
