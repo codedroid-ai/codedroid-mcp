@@ -29,14 +29,16 @@ export function validate(r) {
     for (const k of ["id", "point"]) if (typeof row[k] !== "string" || !row[k].trim()) out.push(`rows[${i}].${k}: a non-empty string is required`);
     if (row.evidence !== undefined && typeof row.evidence !== "string") out.push(`rows[${i}].evidence: a string`);
   });
+  // Without a scanned Tier 3 row there is no verdict: the scan starts at Tier 3.
+  if (!out.length && !r.rows.some((row) => row.tier === 3 && row.mark !== "not scanned")) out.push("rows: no Tier 3 row was scanned, so there is no tier to report");
   return out;
 }
 
-/** The tier the marks reach: 1, 2, 3, or "none" (a Tier 3 row fails). Layout rows never move it; a tier with no
- * scanned row is not reached. */
+/** The tier the marks reach: 1, 2, 3, or "none" (a Tier 3 row fails). Layout rows never move it; a tier is reached
+ * only when it has rows and every one of them was scanned. */
 export function tierOf(rows) {
   const fails = (t) => rows.some((r) => r.tier === t && r.mark === "fail");
-  const scanned = (t) => rows.some((r) => r.tier === t && r.mark !== "not scanned");
+  const scanned = (t) => rows.some((r) => r.tier === t) && !rows.some((r) => r.tier === t && r.mark === "not scanned");
   if (fails(3) || !scanned(3)) return "none";
   if (fails(2) || !scanned(2)) return 3;
   if (fails(1) || !scanned(1)) return 2;
@@ -91,19 +93,19 @@ export function renderAdaptive(r) {
   const has = (v) => v !== undefined && v !== "";
   const eyebrow = ["Adaptive screen test", r.app, has(r.version) ? (/^\d/.test(String(r.version)) ? `v${r.version}` : `version ${r.version}`) : "", has(r.targetSdk) ? `targetSdk ${r.targetSdk}` : "", r.uiStack, r.date].filter(has);
 
-  // The fails that block the next tier: every fail in the lowest tier with one. Layout never blocks.
-  const blockTier = [3, 2, 1].find((t) => r.rows.some((x) => x.tier === t && x.mark === "fail"));
-  const blocking = blockTier ? r.rows.filter((x) => x.tier === blockTier && x.mark === "fail").length : 0;
+  // What stops the app at its tier: the fails in the next tier up, or that tier not being scanned. Layout never blocks.
+  const next = tier === "none" ? 3 : tier === 1 ? null : tier - 1;
+  const blocking = next ? r.rows.filter((x) => x.tier === next && x.mark === "fail").length : 0;
   const risks = n(r.rows, "risk");
   const verdict = [
-    blocking ? chip(`${blocking} Tier ${blockTier} ${blocking === 1 ? "failure" : "failures"}`, "fail") : chip("Nothing blocks", "pass"),
+    blocking ? chip(`${blocking} Tier ${next} ${blocking === 1 ? "failure" : "failures"}`, "fail") : next ? chip(`Tier ${next} not scanned`, "warn") : chip("Nothing blocks", "pass"),
     risks ? chip(`${risks} ${risks === 1 ? "risk" : "risks"} to check on a device`, "warn") : "",
   ].join("");
 
   const at = LADDER.findIndex(([t]) => t === tier);
   const ladder = `<ol class="ladder" aria-label="Tiers">${LADDER.map(([t, name], i) => {
-    const cls = t === "none" ? (tier === "none" ? "blocked here" : "") : i <= at ? `reached${i === at ? " here" : ""}` : i === at + 1 ? "blocked" : "";
-    return `<li class="${cls}"><b>${t === "none" ? "Not ready" : `Tier ${t}`}</b>${t === "none" ? "A Tier 3 row fails" : esc(name)}</li>`;
+    const cls = t === "none" ? (tier === "none" ? "blocked here" : "") : i <= at ? `reached${i === at ? " here" : ""}` : i === at + 1 && blocking ? "blocked" : "";
+    return `<li class="${cls}"><b>${t === "none" ? "Not ready" : `Tier ${t}`}</b>${t === "none" ? (tier === "none" && !blocking ? "Tier 3 not fully scanned" : "A Tier 3 row fails") : esc(name)}</li>`;
   }).join("")}</ol>`;
 
   const seg = (m, cls) => (n(scanned, m) ? `<span class="${cls}" style="flex-grow:${n(scanned, m)}" title="${n(scanned, m)} ${m}"></span>` : "");
@@ -153,9 +155,15 @@ export function runAdaptiveReport({ file, out }) {
   const problems = validate(r);
   if (problems.length) return { code: 1, lines: problems.map((p) => `${file}: ${p}`) };
   const dest = out ?? file.replace(/\.json$/i, "") + ".html";
+  if (path.resolve(dest) === path.resolve(file)) return { code: 1, lines: [`${dest}: the page would overwrite the result it is built from; give another path`] };
   const tmp = path.join(path.dirname(dest), `.${path.basename(dest)}.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, renderAdaptive(r));
-  fs.renameSync(tmp, dest);
+  try {
+    fs.writeFileSync(tmp, renderAdaptive(r));
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    return { code: 1, lines: [`${dest}: cannot write the page: ${e.code ?? e.message}`] };
+  }
   const t = tierOf(r.rows);
   return { code: 0, lines: [`${r.app}: ${t === "none" ? "Not ready" : `Tier ${t}`}`, `Wrote ${dest}`] };
 }

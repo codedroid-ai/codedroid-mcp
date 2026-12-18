@@ -111,3 +111,53 @@ const t2 = html.match(/<details class="group" id="tier-2"><summary>(.*?)<\/detai
 assert.match(t2, /Its 1 test point:<\/p><ul class="cases off">.*Touch targets.*<span class="chip ">Not scanned<\/span>/s);
 assert.doesNotMatch(t2, /PiP video/);
 console.log("adaptive-html skipped tiers: passed");
+
+// --- Bug check (PR 82) ---
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "adaptive-bugs-"));
+  try {
+    // 1. A tier with a row left "not scanned" is not reached: no tier above it may be claimed.
+    assert.equal(tierOf([row(3, "pass"), row(2, "pass"), row(2, "not scanned"), row(1, "pass")]), 3, "partly scanned Tier 2 is not reached");
+    assert.equal(tierOf([row(3, "pass"), row(3, "not scanned"), row(2, "pass")]), "none", "partly scanned Tier 3 is not reached");
+
+    // 2. No scanned Tier 3 row: there is no verdict to render, so the file is refused (the page said "A Tier 3 row fails").
+    assert.ok(validate({ app: "A", rows: [row("layout", "pass")] }).some((p) => /Tier 3/.test(p)));
+    assert.ok(validate({ app: "A", rows: [row(3, "not scanned"), row(2, "pass")] }).some((p) => /Tier 3/.test(p)));
+
+    // 2b. Tier 3 only partly scanned and nothing fails: the page does not claim a row fails.
+    const part = renderAdaptive({ app: "A", rows: [row(3, "pass"), row(3, "not scanned")] });
+    assert.doesNotMatch(part, /A Tier 3 row fails/);
+    assert.match(part, /Tier 3 not fully scanned/);
+    assert.match(part, /<span class="chip warn">Tier 3 not scanned<\/span>/);
+
+    // 3. Tier 3 reached, Tier 2 never scanned, nothing fails: Tier 2 is not shown as blocked, and the chip says why it stops.
+    const stop = renderAdaptive({ app: "A", rows: [row(3, "pass"), row(2, "not scanned")] });
+    assert.doesNotMatch(stop, /<li class="blocked"><b>Tier 2/);
+    assert.doesNotMatch(stop, /Nothing blocks/);
+    assert.match(stop, /<span class="chip warn">Tier 2 not scanned<\/span>/);
+
+    // 4. The blocker chip names the next tier up, not a higher tier that happens to have a fail.
+    const high = renderAdaptive({ app: "A", rows: [row(3, "pass"), row(2, "not scanned"), row(1, "fail")] });
+    assert.doesNotMatch(high, /Tier 1 failure/);
+
+    // 5. Writing the page over its own input is refused; the JSON survives.
+    const same = path.join(tmp, "same.json");
+    const body = JSON.stringify({ app: "A", rows: [row(3, "pass")] });
+    fs.writeFileSync(same, body);
+    assert.equal(runAdaptiveReport({ file: same, out: same }).code, 1);
+    assert.equal(runAdaptiveReport({ file: same, out: path.join(tmp, ".", "same.json") }).code, 1);
+    assert.equal(fs.readFileSync(same, "utf8"), body);
+
+    // 6. A write that fails reports it (no throw) and leaves no temp file behind.
+    const sub = path.join(tmp, "sub");
+    fs.mkdirSync(sub);
+    const failed = runAdaptiveReport({ file: same, out: sub });
+    assert.equal(failed.code, 1);
+    assert.match(failed.lines[0], /cannot write/);
+    assert.deepEqual(fs.readdirSync(tmp).filter((n) => n.endsWith(".tmp")), []);
+    assert.equal(runAdaptiveReport({ file: same, out: path.join(tmp, "nope", "p.html") }).code, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log("adaptive-html bug check: passed");
+}
