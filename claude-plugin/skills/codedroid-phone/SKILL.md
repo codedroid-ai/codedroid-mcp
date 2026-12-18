@@ -63,7 +63,7 @@ depend on each other fail with `not_found`.
 
 | Tool | Use |
 |---|---|
-| `get_screen` | The element list; `screenshot: true` adds a picture. |
+| `get_screen` | The element list; `screenshot: true` adds a picture. Long text is cut and marked `text_cut=shown/total`: read again with `max_text` of at least the total, scrolling does not help. |
 | `take_screenshot` | A picture, for what the list cannot show: images, colours, layout, a game. A black one means the app blocks screenshots |
 | `tap`, `long_press` | By `node` / `text` / `resource_id` / `content_description`, or `x`, `y` |
 | `type_text` | Into the focused field: tap it first. `clear` (default true) replaces what is there, `submit` presses Enter after |

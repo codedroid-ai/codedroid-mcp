@@ -10,7 +10,8 @@
  *
  * The daemon offers three options the phone does not have, applied here to the phone's reply:
  * interactive_only, max_depth and diff. Node numbers are the phone's own, so a tap by node after a
- * filtered read still lands. A line that is not an element is kept as it is.
+ * filtered read still lands. A text with line breaks is written with them, so its element takes
+ * several lines. Any other line that is not an element is kept as it is.
  */
 
 /** Flags that mean a person could act on the element. `checked` and `unchecked` imply checkable. */
@@ -28,6 +29,12 @@ const INTERACTIVE_FLAGS = new Set([
 ]);
 
 const ELEMENT_LINE = /^(\s*)\[(\d+)\] (.*)$/;
+
+/**
+ * Whether [element]'s text goes on past its last line: it has a quote, and not yet the centre that
+ * ends an element. The phone does not escape quotes inside a text, so counting them cannot tell.
+ */
+const isOpen = (element) => element?.node != null && element.rest.includes('"') && !/\(-?\d+,-?\d+\)\s*$/.test(element.rest);
 
 /** Schema of the options, merged into the phone's get_screen by the daemon (phones.js). */
 export const GET_SCREEN_OPTIONS = {
@@ -71,14 +78,22 @@ export function parseScreen(text) {
   const elements = [];
   for (const line of lines) {
     const match = ELEMENT_LINE.exec(line);
+    const last = elements.at(-1);
+    // The phone numbers elements in order, so a lower number is the text's own ("[1] a footnote").
+    if (isOpen(last) && !(match && Number(match[2]) > last.node)) {
+      last.rest += `\n${line}`;
+      last.line += `\n${line}`;
+      continue;
+    }
     if (!match) {
       if (!elements.length) header.push(line);
       else elements.push({ indent: 0, node: null, rest: line, line, depth: 0, flags: [] });
       continue;
     }
     const [, indentation, node, rest] = match;
-    elements.push({ indent: indentation.length, node: Number(node), rest, line, depth: 0, flags: flagsOf(rest) });
+    elements.push({ indent: indentation.length, node: Number(node), rest, line, depth: 0, flags: [] });
   }
+  for (const element of elements) if (element.node !== null) element.flags = flagsOf(element.rest);
   // Depth from indentation: each distinct indent width seen, in order, is one level deeper.
   const widths = [...new Set(elements.filter((e) => e.node !== null).map((e) => e.indent))].sort((a, b) => a - b);
   for (const element of elements) element.depth = element.node === null ? 0 : widths.indexOf(element.indent) + 1;

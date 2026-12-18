@@ -26,6 +26,8 @@ export const ASSERT_TIMEOUT_MS = 7_000;
 const WAIT_FOR_MAX_MS = 30_000;
 const SCROLL_UNTIL_MAX_SWIPES = 20;
 const TASK_WAIT_S = 50;
+/** get_screen's max_text when nothing may be cut: more than Android passes for one element. */
+const WHOLE_TEXT = 1_000_000;
 
 export const SUPPORTED_COMMANDS = [
   "launchApp",
@@ -395,8 +397,9 @@ async function flushClear(state) {
   await send(state, "type_text", { text: "", clear: true });
 }
 
+/** The screen with every text whole: an assertion must not miss what get_screen cuts by default. */
 async function readScreen(state) {
-  return textOf(await send(state, "get_screen", {}));
+  return textOf(await send(state, "get_screen", { max_text: WHOLE_TEXT }));
 }
 
 /** Waits until [selector] is, or is not, on screen; resolves true when met within [timeoutMs]. */

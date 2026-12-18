@@ -188,7 +188,7 @@ Most requirements whose source has an error branch end with at least one negativ
 | `wait_for` text no other state shows ("In the inbox" is inside "No episodes in the inbox") | It matches substrings, so it passes on the empty state |
 | Wait for the end state ("Delete"), not `gone_text` of the busy one ("Cancel download") | `gone_text` passes before the busy text has appeared |
 | Match times loosely ("9:00" then "a.m.") | Android puts a narrow no-break space before "a.m." |
-| Ask the agent to put the checked fact first in its reply | `get_screen` cuts text at 120 characters |
+| Ask the agent to put the checked fact first in its reply | `get_screen` cuts text at 120 characters unless given `max_text` |
 | Assert on a result row, not on the text you just typed | The search box shows your own query |
 | A first case that removes every `e2e-...` item an interrupted run left | Leftovers make the next run ambiguous |
 | Make a case that needs another case's result say so (Needs:) | Run alone, it fails for the wrong reason |

@@ -342,7 +342,11 @@ export class Phones {
     return answers;
   }
 
-  /** One list from every phone's: tools and prompts once each, taking `device`; resources per phone when there are several. */
+  /**
+   * One list from every phone's: tools and prompts once each, taking `device`; resources per phone
+   * when there are several. A tool takes every option any phone's has: phones update one by one,
+   * and an older one ignores an option it does not know.
+   */
   _merge(method, field, answers) {
     const several = this._entries.size > 1;
     const items = new Map();
@@ -360,7 +364,13 @@ export class Phones {
           shaped = item.uri ? { ...item, name, uri: qualify(item.uri, key) } : { ...item, name, uriTemplate: qualify(item.uriTemplate, key) };
         }
         const id = shaped.uri ?? shaped.uriTemplate ?? shaped.name;
-        if (!items.has(id)) items.set(id, shaped);
+        const first = items.get(id);
+        if (!first) {
+          items.set(id, shaped);
+        } else if (method === "tools/list") {
+          const properties = { ...shaped.inputSchema.properties, ...first.inputSchema.properties };
+          items.set(id, { ...first, inputSchema: { ...first.inputSchema, properties } });
+        }
       }
     }
     return [...items.values()];

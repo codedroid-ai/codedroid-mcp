@@ -22,7 +22,8 @@ for the test effort, not for the app. Keep it short: names and numbers over adje
      `get_screen` and `get_task`, answer its questions with `answer_task`.
    - Signing out, removing this computer in CodeDroid's Settings, force-stopping CodeDroid or
      `am instrument` on it cut the link; turning the phone's network off does too.
-   - Toasts are gone before you can read them; `get_screen` cuts text at 120 characters.
+   - Toasts are gone before you can read them; `get_screen` cuts text at 120
+     characters unless given `max_text`.
    - The phone may be shared.
 5. **Priorities**: P0 = a new user is blocked or loses data; P1 = a main journey is degraded;
    P2 = the rest. Run modes: `phone` (drivable over CodeDroid), `task` (needs CodeDroid's agent to

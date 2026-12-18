@@ -99,6 +99,7 @@ a bad call.
 | `wait_for` | Waits 1.5 s for text that is not there | `met: false`, not a hang |
 | `get_screen` | Reads Settings | `app:` line and numbered elements |
 | `get_screen` | `screenshot`, `interactive_only`, `diff` | A JPEG; clickable elements; one-line diff of an unchanged screen |
+| `get_screen` | `max_text` 2, then the total it names | Cut text is marked, then nothing is. Skipped on an app without `max_text` |
 | `take_screenshot` | Captures the screen | A JPEG |
 | `tap` | Taps "Apps" by text | `screen_changed: true` |
 | `tap` | Taps node 99999, then nothing | An error code, then `bad_args` |

@@ -2,10 +2,18 @@
   {
     "inputSchema": {
       "type": "object",
-      "properties": {"screenshot": {
-        "description": "Also return a screenshot",
-        "type": "boolean"
-      }}
+      "properties": {
+        "screenshot": {
+          "description": "Also return a screenshot",
+          "type": "boolean"
+        },
+        "max_text": {
+          "default": 120,
+          "description": "Characters shown of each text. One marked text_cut=shown/total is longer: read again with max_text of at least total",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     },
     "name": "get_screen",
     "description": "The device's screen as numbered elements (node), with the app in front and what has focus. Read it before tapping by node.",

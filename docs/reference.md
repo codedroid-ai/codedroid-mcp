@@ -41,6 +41,14 @@ tool definitions.
 | `screencast` | Stream the phone's screen live to a page on this computer, where a person watches and drives the phone (tap, drag, scroll, type, Back, Home, Recents): hardware H.264 up to 30 fps over adb, else through CodeDroid (video up to 15 fps, or screenshots at about 3 fps). `action` start, stop or status. See [Screencast](#screencast-live-video-and-control). |
 | `codedroid_setup_phone` | Set up every phone on this computer's adb at once, or the one `serial` names: install CodeDroid (only with `install` set, after the user agrees), turn on its accessibility service, and sign it in or pair with no code to type. It says each phone's outcome. A long setup answers "still working": call it again. Offered with the `adb` tool. |
 
+`get_screen` shows the first 120 characters of each text. A longer one is marked
+`text_cut=120/512` (`desc_cut` for a description), and a `cut:` line above the elements names the
+`max_text` to pass to read it whole: `get_screen {"max_text": 512}`. Scrolling never brings the rest.
+The phone applies this, so it needs a CodeDroid app that lists `max_text`; an older one cuts at 120
+without a mark. Characters are UTF-16 units, and an emoji is never split. Text an app does not
+expose to accessibility (some rich text and canvas views) is not in the element list at all, cut or not: use
+`take_screenshot` for it.
+
 `get_screen` takes three options the local bridge applies on your computer: `interactive_only`
 (only the elements a person could act on, with the labels inside them), `max_depth` (cut deep
 nesting) and `diff` (only what changed since the session's last read, one line when nothing did). Node numbers stay the phone's,
