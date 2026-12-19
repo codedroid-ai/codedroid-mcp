@@ -58,6 +58,11 @@ Whether the layout makes good use of the space is Responsive_adaptive_layouts, n
 T-Config_Orientation: a phone layout that resizes cleanly passes T-Config_Orientation and fails
 Responsive_adaptive_layouts.
 
+Narrow windows are judged down to 480dp wide and no further. Content the user reaches with a fixed
+width or `minWidth` over 480dp, or a layout that only fits below 480dp, is a `fail` in the Space use
+rows; what breaks only below 480dp is not judged. When an activity's `<layout android:minWidth>` is
+over 480dp, judge at that width and say so.
+
 Scan in tier order and stop early: when a Tier 3 row fails, skip Tier 2 and Tier 1; when a Tier 2
 row fails, skip Tier 1. Write "not scanned" for the skipped tiers. The layout rows are always scanned.
 
@@ -75,10 +80,15 @@ row fails, skip Tier 1. Write "not scanned" for the skipped tiers. The layout ro
 | T-Camera_Preview | Camera preview, photo, video | Camera2 with transforms that assume portrait; shutter controls at fixed positions; portrait lock on the camera activity | CameraX `PreviewView`; `ImageCapture.setTargetRotation`; `DisplayListener` / `OrientationEventListener` for 180° turns; system camera intent |
 | T-Media_Projection | Media projection | no `foregroundServiceType="mediaProjection"`; no `MediaProjection.Callback` | both, `VirtualDisplay` resized with content |
 | T-Keyboard_Input | Physical keyboard | `showSoftInput(SHOW_FORCED)`, `toggleSoftInput`, a keyboard drawn in a View, letter keys eaten in `dispatchKeyEvent` | none of those |
-| T-Keyboard_Input | Back key | root screen swallows Back | `OnBackPressedDispatcher` / `OnBackInvokedCallback` closing layer by layer |
+| T-Keyboard_Input | Back key | the keyboard's Back key and the system Back do different things on a layer above the root screen (a dialog, menu, bottom sheet, drawer, open search, selection mode, sub-page): `KEYCODE_BACK` taken in `onKeyDown` / `dispatchKeyEvent` / `onKeyEvent` with a result the back callback does not give | every layer's Back goes through `OnBackPressedDispatcher` / `OnBackInvokedCallback` / `BackHandler` only, so both take one path |
 | T-Mouse_Trackpad_Basic | Mouse / trackpad / touch click and scroll | input filtered on `TOOL_TYPE_FINGER` or `SOURCE_TOUCHSCREEN`; custom scroll views without `onGenericMotionEvent` / `AXIS_VSCROLL` | standard `OnClickListener`, `RecyclerView` / `ScrollView` / Compose scrolling |
 | T-Stylus_Basic | Stylus click / scroll | tool-type filtering outside a canvas | none |
 | T-Stylus_Text_Input | Stylus input and drawing | `setAutoHandwritingEnabled(false)`; drawing app ignores `getHistoricalX`, `TOOL_TYPE_ERASER`, `getPressure` | handwriting left on; historical points, eraser, pressure, palm rejection (`FLAG_CANCELED`) |
+
+T-Keyboard_Input Back key is judged on the layers above the root screen only. Back on the root
+screen is not judged: desktop windowing does not require it to minimize or close the app. A layer
+that both kinds of Back skip (the whole page closes while its dialog is open) goes in the evidence as
+a note, not a `fail`.
 
 ### Tier 2: adaptive optimized
 
@@ -91,6 +101,19 @@ unless a smaller `size(` is set on them: that is a `risk`. Report every hit.
 T-Hover_States is judged per kind of actionable element, not by the first one found: one kind with
 no hover indication fails the row. Name each kind that lacks it.
 
+T-Content_Zoom is judged per zoomable surface, not by the first one found. Zoomable content is three
+kinds only: images opened to view (a full-screen photo, a picture opened from a chat, a long image,
+not a thumbnail or icon); documents and web pages (PDF, e-book, document / sheet / slide viewers and
+editors, an in-app web page that allows zoom); maps and canvases (a map, a whiteboard, a drawing,
+annotation or image-editing canvas, a chart made to be zoomed). List every such surface in the app
+with the view that shows it: one without zoom fails the row. Video is not judged, playing, paused or
+fullscreen. The row is `n/a` only when the app has none of the three kinds.
+
+T-Keyboard_Exit Esc key, for a search field with text in it: Esc first closes an open suggestion or
+autocomplete dropdown; after that, clearing the text or dropping focus passes, either one. Collapsing
+the search bar while the page stays counts as dropping focus. `fail` when Esc does neither, or when it
+closes the whole page the field is on (find-in-note closing the note).
+
 | ID | Test point | Fail when | Pass signal |
 |-|-|-|-|
 | T-Touch_Targets | Touch targets | any tappable element below 48dp with no padding or `TouchDelegate` making up the rest | `minHeight` / `minWidth` 48dp, Material `minTouchTargetSize` |
@@ -100,9 +123,9 @@ no hover indication fails the row. Name each kind that lacks it.
 | T-Keyboard_Media_Playback | Space = play/pause, arrows = seek | video app with no `KEYCODE_SPACE` / `KEYCODE_DPAD_LEFT` / `KEYCODE_DPAD_RIGHT` mapping | mapped to play/pause and `seekBack` / `seekForward` |
 | T-Keyboard_Send | Enter key | only `IME_ACTION_SEND` checked (hardware Enter sends `IME_NULL`); chat box with no Enter-to-send | `IME_NULL` handled; `setOnKeyListener` for Enter, Shift+Enter newline |
 | T-Context_Menus | Right click | lists with long-press menus but no right-click path | `registerForContextMenu`, `setOnContextClickListener`, `showContextMenu(x, y)` |
-| T-Content_Zoom | Zoom (pinch, Ctrl+scroll) | zoomable content (an image, map, document, PDF or canvas shown full size for viewing, not a thumbnail or icon) with no `ScaleGestureDetector` / Compose `transformable` | pinch plus `ACTION_SCROLL` with `isCtrlPressed()` |
+| T-Content_Zoom | Zoom (pinch, Ctrl+scroll) | any zoomable surface (the three kinds above) with no `ScaleGestureDetector` / Compose `transformable`; a `WebView` of zoomable pages without `setBuiltInZoomControls(true)` | every surface has pinch, plus `ACTION_SCROLL` with Ctrl read from `getMetaState() & KeyEvent.META_CTRL_ON` (`MotionEvent` has no `isCtrlPressed()`; Compose: `keyboardModifiers.isCtrlPressed` on the pointer event) |
 | T-Hover_States | Hover states | any kind of actionable element with no hover indication: `clickable` / `selectable` / `combinedClickable` with `indication = null` and no `hoverable`; a tap or long-press taken in raw `pointerInput` with no `hoverable`; clickable text (`LinkAnnotation`, `ClickableText`, `ClickableSpan`) with no hovered style; clickable views without ripple or `android:state_hovered` | every kind has one: default Compose `clickable` and Material components (their ripple shows hover), `?selectableItemBackground`, `RippleDrawable`, `hoverable`, links with `TextLinkStyles(hoveredStyle = ...)` |
-| T-Keyboard_Exit | Esc key | search field with no `KEYCODE_ESCAPE` / Compose `Key.Escape` handling. A search field is any text field that searches or filters: `SearchView` / `SearchBar`, or a plain text field with a search icon, a query state or a search placeholder | Esc clears then unfocuses; dialogs close by default |
+| T-Keyboard_Exit | Esc key | search field with no `KEYCODE_ESCAPE` / Compose `Key.Escape` handling. A search field is any text field that searches or filters: `SearchView` / `SearchBar`, or a plain text field with a search icon, a query state or a search placeholder | Esc closes the suggestion dropdown, then clears or unfocuses (either); dialogs close by default |
 
 ### Tier 1: adaptive differentiated
 
@@ -123,7 +146,7 @@ no hover indication fails the row. Name each kind that lacks it.
 | T-UI_Config | Adjustable layout | `SlidingPaneLayout` / `ListDetailPaneScaffold`, list/grid toggle, collapsible panes |
 | T-Stylus_Draw_Write, T-Stylus_Enhanced | Stylus drawing, pressure, tilt | Ink API or `androidx.graphics.lowlatency`, `AXIS_PRESSURE`, `AXIS_TILT` |
 | T-Custom_Cursors | Cursors | framework text fields (the platform shows the I-beam); `setPointerIcon` / `android:pointerIcon` / `pointerHoverIcon` on the content listed below |
-| T-Cursor_Target_Size | Pointer target matches the visual | clickable area is the visible control, or pads it up to the 48dp touch target |
+| T-Cursor_Target_Size | Pointer target matches the visual | a click in the blank gap between two adjacent buttons triggers neither |
 | T-Request_Fullscreen_Mode | Fullscreen | `WindowInsetsControllerCompat.hide(systemBars())`, `requestFullscreenMode` |
 | T-Keyboard_Navigation (Desktop) | Input focus | `requestFocus` / `focusedByDefault` on the main field |
 | T-Printing_Support | Printing | `PrintManager` / `PrintHelper` / `createPrintDocumentAdapter`, Ctrl+P |
@@ -164,9 +187,14 @@ These rows are decided the same way every run:
   framework text fields and it has none of: a pane edge or divider the user drags to resize,
   content that zooms (it has pinch or `transformable`), a drawing canvas. `fail` when it has one of
   those with no pointer icon set on it, or draws its own text input.
-- T-Cursor_Target_Size: `fail` when a clickable area extends past 48dp around a smaller visible
-  control with nothing drawn to show it (a full-width clickable row where only a small icon or
-  word looks tappable). Padding a small icon up to 48dp is the touch target, not a fail.
+- T-Cursor_Target_Size: the row asks whether a click in the blank gap between two adjacent buttons
+  triggers one of them. A button's boundary is its drawn shape (a background, outline or fill around
+  it); a button with none (icon or text only) has the area its hover indication covers as boundary,
+  and with no hover indication either its boundary is unknown and the pair is not judged. A pair
+  whose boundaries are less than 24dp apart is a candidate; boundaries that touch or overlap leave
+  no gap. `fail` when the clickable area of either button of a candidate pair (padding, a minimum
+  touch target, a `TouchDelegate`) covers the middle of the gap. `pass` when no candidate pair does,
+  or the app has no candidate pair. `risk` when the sizes cannot be read from the code.
 - T-Cross_Device_Handoff: judge the app's main task, not any synced data. `fail` when that task's
   state is kept only on the device (Room, `SharedPreferences`, files) and no code loads it from the
   server. Settings, a catalog or saved templates syncing to the account is not handoff.
