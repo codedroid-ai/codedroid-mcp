@@ -49,7 +49,7 @@ jobs:
           base_version=$(git show "$BASE:package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
           latest=$(npm view @codedroid/mcp dist-tags.latest)
           on_npm=$(npm view "@codedroid/mcp@$version" version 2>/dev/null || true)
-          shipped=$(git diff --name-only "$BASE" HEAD -- src skills .mcp.json mcp_config.json .claude-plugin .codex-plugin .antigravity-plugin package.json | grep -v '^$' || true)
+          shipped=$(git diff --name-only "$BASE" HEAD -- src skills agents .mcp.json mcp_config.json .claude-plugin .codex-plugin .antigravity-plugin package.json | grep -v '^$' || true)
           echo "version $version (base $base_version, npm latest $latest)"
           if [ "$version" != "$base_version" ]; then
             if [ -n "$on_npm" ]; then

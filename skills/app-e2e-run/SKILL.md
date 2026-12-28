@@ -7,6 +7,7 @@ description: Run an app's approved e2e test cases on the real phone through Code
 
 Cost: first run `npx -y @codedroid/mcp e2e usage start run e2e`, and `npx -y @codedroid/mcp e2e usage stop e2e`
 when the step ends, before its last `e2e report` (app-e2e, "Cost").
+An agent that app-e2e started for this step runs neither: the one that started it does.
 
 Input: approved `e2e/TESTCASES.md`. Output: `e2e/reports/<date>/REPORT.md` with a screenshot per
 case beside it. A case the verifier has not approved may still be run; passing does not approve it.
@@ -33,10 +34,36 @@ report which checks adb would have made.
    pull cannot create a folder, so every screenshot would fail without it. A full run's folder is the
    zero-padded date alone; the quality numbers read the newest such folder.
 
+## Who drives the phone
+
+You judge and write the report; fresh agents, the drivers, run the cases. Where you can start
+agents, also with one device:
+
+1. Do "Before the run", then `release_device`: your first action on a device holds it for 5 minutes.
+2. Cut the cases, in file order, into two parts of about equal size; with many more than 50 cases,
+   into one part per about 25 cases (an estimate, not measured). A case and every case it `Needs:`,
+   and theirs in turn, go in one part, even when that makes it longer. The setup cases go first, in
+   the first part, and the cleanup cases last, in the last.
+3. Start one driver per part, in the foreground, the next only when the last has returned: two
+   drivers on one device tap over each other. Its model is the run step's (app-e2e, "Who does each
+   step"). Its brief is the one in "Several devices", step 3. Tell the next driver what the last one
+   could not remove.
+4. Write its rows into `REPORT.md` as it returns, before you start the next: a run that stops then
+   keeps them; except a `fail` with no second try and neither excuse of "Each failure" named. Leave
+   that row out and send the case back to a driver, whatever other reason the row gives, with what
+   the first try showed: that run is its second try. A case with no row goes into the next part, or
+   into one more after the last. A part that returns no row twice: stop, and tell the user what its
+   driver said.
+5. Judge each failure yourself, from its row, its screenshot and the source ("Each failure"). A row
+   that does not say what the screen showed is not judged: have a driver run the case again, in
+   the next part or in one more after the last.
+
+Where you cannot start agents, run every case yourself, as "Each case" says.
+
 ## Several devices
 
 With two or more devices `available` in `codedroid_devices`, the cases can run on them at once,
-one subagent per device. Do it only when all of these hold; otherwise run on one device, as the
+one driver at a time on each. Do it only when all of these hold; otherwise run on one device, as the
 rest of this skill says, and tell the user why:
 - you can start subagents;
 - the user said which devices to use;
@@ -55,27 +82,37 @@ processes (another session, `claude -p`) get holds of their own and see `in_use`
    `e2e usage start`. Get the user's OK for task cases now, and the answers to any question a
    case's task may ask: a subagent cannot ask the user. Then `release_device` every device you
    touched: your first action on a device holds it for 5 minutes.
-2. Split the cases. A case and every case it `Needs:`, and theirs in turn, go to the same device.
-   Setup and cleanup cases run on every device, setup first. Give each device about the same
+2. Split the cases between the devices. A case and every case it `Needs:`, and theirs in turn, go
+   to the same device. Setup and cleanup cases run on every device, setup first. Give each device about the same
    number of steps.
-3. Start one subagent per device, all at once, each with:
-   - its cases, in the order to run them, and the path of `TESTCASES.md` and `EXPLORE.md`;
+3. Cut each device's cases into one part per about 25 cases, so a device with fewer gets one
+   driver; `Needs:`, setup and cleanup cases go as above. Start one driver per device, all at once; a device's next driver starts when its last
+   has returned. Give each driver:
+   - its cases, in the order to run them, any setup case an earlier part already ran, what an
+     earlier driver could not remove, and the path of `TESTCASES.md` and `EXPLORE.md`;
    - the device id, passed as `device` on every CodeDroid tool call; `claim_device` with that id
      before the first case, and `release_device` when it stops, after the last case or early;
    - the device's adb serial, passed as `-s <serial>` on every `adb` command;
-   - this skill's "Each case" and "Each failure" sections, and "A run that pauses", to follow; the
-     absolute path of the report folder for its screenshots (flows go to `e2e/flows/` as usual);
+   - this skill's "Each case" ("An item that is gone" with it) and "Each failure" sections,
+     and "A run that pauses", to follow; the absolute path of the report folder for its
+     screenshots (flows go to `e2e/flows/` as usual);
    - the task cases it may run, with their answers; a task question with no answer given makes
      that case `not run`;
-   - what to return: one row per case with its result, the class of a failure, the step that
-     failed and what the screen showed. It writes no `REPORT.md`.
-4. Write each subagent's rows into `REPORT.md` as it returns, and judge each failure from what
-   its device showed ("Each failure"). Devices differ in screen size, orientation and Android
+   - what to return: one row per case with its result and Notes; for a failure also the step that
+     failed, what the screen showed in its exact words, what its second try showed, or which excuse
+     of "Each failure" it has: the leftover that stops the case from starting again, or the
+     permanent thing the first try did; and the class it suggests; for a substitute, what it
+     replaced; and anything a case left that it could not remove. It writes no `REPORT.md` and runs
+     no `e2e usage` or `e2e report`.
+4. Write each subagent's rows into `REPORT.md` as it returns, except a failure with neither a second
+   try nor an excuse: that case goes back to a driver on the same device first. Judge each failure
+   from what its device showed ("Each failure").
+   Devices differ in screen size, orientation and Android
    version, and cases are often written on one of them. Run a failed case once more on another
    device only when the device may be the cause: the screen differs in a way its size or layout
    could explain, it lacks hardware or a system app the case needs, or you cannot tell. A test
    bug, or an app finding the subagent saw again on a rerun, is not run on another device. When
-   the other device is free (its subagent has returned), start one retry subagent per free
+   the other device is free (its last part has returned), start one retry subagent per free
    device, all together, with the brief of step 3 for those cases only, their setup cases and
    `Needs:` chain first, the screenshot saved as `<case>-<model>.png`, and no flow; write the rest
    of the report meanwhile. If a case passes on the other device, the result stays `fail`, judged
@@ -100,13 +137,18 @@ wherever they sit in the file.
    (`Start:` in older files) on the screen, and read what its `Baseline:` names before step 1
    (save `<case>-before.png` when it is visual). A precondition that does not hold, or a baseline
    that already shows the result, is the case's `Inconclusive if:`: report it `not run`
-   (environment) with what you saw, and do not run its steps.
+   (environment) with what you saw, and do not run its steps. The one exception is a missing item
+   the run can replace ("An item that is gone").
 2. A case that has `e2e/flows/<case>.yaml` from an earlier run: `run_flow` it first; when it
    passes, check the Expected lines on the screen it leaves and move on; when it fails, drive the
    rest by hand from the step it names, then record the case again from its start state.
    Otherwise, with the local bridge, `record_start` with the case id as `name`, then `open_app`
    once more, so the flow starts by launching the app. Follow the steps with `get_screen`, `tap`,
-   `type_text`, `swipe`, `press_key` and `wait_for`, reading `after` each time. A step you cannot
+   `type_text`, `swipe`, `press_key` and `wait_for`, reading `after` each time. Send steps you
+   already know together, as one `batch` or as several calls in one reply: tap a field, type,
+   submit, `wait_for` the result. Read the screen first whenever the next step depends on what it
+   shows, and never skip or merge away the check of an Expected line to save a call: when a later
+   step would change what that line checks, stop and check it before that step. A step you cannot
    do as written fails the case: stop there. The exception is a step that only prepares what the
    case tests (its `Inconclusive if:` names it): that case is `not run` (environment).
 3. While a step runs CodeDroid's own agent (`run_task`), poll `get_task`; when it shows a
@@ -137,11 +179,46 @@ wherever they sit in the file.
    A case with two states to show (before and after) saves one each: `<case>-<state>.png`.
 8. Run the cleanup even after a failure, then check its `Cleanup check:` on the screen. A check
    that does not hold goes in the case's Notes, and you put that state back before any later case
-   that starts from it. Then `adb` `logcat -d -b crash`: a new line for the app fails the case. For apps that play media, check nothing is left: `adb` `shell dumpsys
+   that starts from it. Before you start the next case, look for anything else this one made, by its
+   steps or by a task it ran, that `Cleanup:` does not name (an item, a file, an artifact), and
+   remove what the run itself made, never an item of the user's. Notes name anything you could not
+   remove. Then `adb` `logcat -d -b crash`: a new line for the app fails the case. For apps that
+   play media, check nothing is left: `adb` `shell dumpsys
    media_session`, and `shell dumpsys notification | grep "NotificationRecord(.*pkg=<package>"`
    (a bare grep also matches the notification archive).
 
+### An item that is gone
+
+A case can name something that was on the account when it was written and is not now, such as a
+session to open by its title, in a precondition or a step. Use a substitute when all of these hold:
+- the case needs that kind of item (a session with messages), and no Expected line checks the
+  missing item itself, or data only it had;
+- the run can make one with what is already approved: no purchase, no message to anyone, no change
+  to a setting or to the user's own data, and a CodeDroid task only if the user approved task cases;
+- it is named or worded `e2e-...` where the app allows it, and you remove it in the case's cleanup.
+
+Make it before step 1, then run every step with it. Notes say what was missing and what replaced it.
+Never use an item of the user's as the substitute. When any of these does not hold, the case is
+`not run` (environment), and Notes name the missing item and the steps that did match. Either way
+the case is out of date: list it in the report as one to fix through app-e2e-maintain.
+
 ## Each failure: read before you judge
+
+Run every case that failed once more, from its start state after its cleanup, before you give its
+result, whatever you think the cause is: a test bug in an approved case too. The rerun follows the
+case as written. If it passes, the result is `pass`, with "passed after 2 tries" and the first
+try's cause in Notes; if it fails again, `fail`, with what each try showed. Only two
+things excuse a failed case from its second try, and Notes must name the one that applies:
+- its first try left something that stops it from starting again: what was left, and the part of the
+  start state it blocks;
+- its first try did something that cannot be undone and reaches beyond the test's own items: a
+  message sent, a purchase, the user's own data changed or deleted. Notes say what it did.
+
+A stray tap that changed nothing lasting is no excuse. Neither is a test-bug verdict, nor expecting
+the same result. The second excuse holds for every other rerun in this skill too (on another device,
+after a pause, for a row that says too little): do not run that case again, and judge it from what
+the first try showed. A flaky check
+(app-e2e-rerun) runs its own three tries and adds none.
 
 | What you see | It is | Then |
 | --- | --- | --- |

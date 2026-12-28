@@ -22,7 +22,7 @@ assert.equal(pkg.version, VERSION, "src/version.js and package.json");
 assert.equal(plugin.version, VERSION, "the plugin and package.json");
 assert.ok(fs.existsSync(new URL(`../${pkg.bin["codedroid-mcp"]}`, import.meta.url)));
 assert.match(fs.readFileSync(new URL(`../${pkg.bin["codedroid-mcp"]}`, import.meta.url), "utf8"), /^#!\/usr\/bin\/env node\n/);
-for (const path of ["src", "skills", ".claude-plugin", ".mcp.json", "README.md"]) assert.ok(pkg.files.includes(path), `npm ships ${path}`);
+for (const path of ["src", "skills", "agents", ".claude-plugin", ".mcp.json", "README.md"]) assert.ok(pkg.files.includes(path), `npm ships ${path}`);
 for (const name of SKILLS) assert.ok(fs.existsSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url)), name);
 assert.deepEqual(
   mcp.mcpServers.codedroid.args,

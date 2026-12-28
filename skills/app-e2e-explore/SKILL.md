@@ -7,6 +7,7 @@ description: Explore an Android app before testing it end to end with CodeDroid 
 
 Cost: first run `npx -y @codedroid/mcp e2e usage start explore e2e`, and `npx -y @codedroid/mcp e2e usage stop e2e`
 when the step ends, before its last `e2e report` (app-e2e, "Cost").
+An agent that app-e2e started for this step runs neither: the one that started it does.
 
 Output: `e2e/EXPLORE.md` and `e2e/INVENTORY.md` in the app's repo. Change nothing on the phone in
 this step beyond navigating, with one exception: a screen that needs data to exist (a subscription,

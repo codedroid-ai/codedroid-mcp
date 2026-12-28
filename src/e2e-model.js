@@ -78,6 +78,27 @@ export function leavesFolder(root, rel) {
   return real !== root && !real.startsWith(root + path.sep);
 }
 
+/** The steps of app-e2e whose model `models.json` may name. */
+export const STEPS = ["explore", "prd", "cujs", "testcases", "verify", "run"];
+
+/** What is wrong with the optional models.json (`{"run": "deep"}`), as messages. The skills read it; nothing here uses the values. */
+function modelsProblems(root) {
+  const p = path.join(root, "models.json");
+  if (!lexists(p)) return [];
+  if (leavesFolder(root, "models.json")) return [LINKED("models.json")];
+  if (!fs.lstatSync(p).isFile()) return ["models.json is not a regular file: not read"];
+  let o;
+  try { o = JSON.parse(fs.readFileSync(p, "utf8").replace(/^\uFEFF/, "")); } catch (e) {
+    if (e.code) throw e;
+    return ["models.json is not valid JSON"];
+  }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return ["models.json must be a JSON object: a step's name, then its model"];
+  return Object.entries(o).flatMap(([step, model]) => {
+    if (!STEPS.includes(step)) return [`${JSON.stringify(step)} is not a step: use ${words(STEPS)}`];
+    return typeof model === "string" && /^\S+$/.test(model) ? [] : [`"${step}" must be "standard", "deep" or a model's name`];
+  });
+}
+
 /** For a name shaped YYYY-MM-DD: whether it is a calendar day. Undefined for any other name. */
 const isDay = (f) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return undefined;
@@ -105,6 +126,7 @@ export function readE2e(dir) {
   const problem = (file, line, message) => m.problems.push({ file, line, message });
   // A second line of one kind in one item is a problem; the first one counts.
   const again = (file, n, has, key, id, label) => { if (has[key]) problem(file, n, `${id} has two ${label} lines`); return has[key]; };
+  for (const message of modelsProblems(root)) problem("models.json", 1, message);
   const seen = new Map(); // id -> true, for duplicate detection (ids share one namespace per file kind)
   const defined = (file, line, id) => {
     const key = `${file}\0${id}`;
