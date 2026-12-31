@@ -7,6 +7,7 @@ description: Have a fresh agent judge each e2e test case's design before the use
 
 Cost: first run `npx -y @codedroid/mcp e2e usage start verify e2e`, and `npx -y @codedroid/mcp e2e usage stop e2e`
 when the step ends, before its last `e2e report` (app-e2e, "Cost").
+An agent that app-e2e started for this step runs neither: the one that started it does.
 
 A case can pass on a broken app, and its author reads past it. A fresh agent with only the
 documents and the source hunts for that app; its verdicts go into `<dir>/VERIFY.md`, which only the
@@ -20,8 +21,12 @@ app's repository root or absolute. Use that same folder in every command, brief 
 One fresh agent per feature with cases due, given the brief below verbatim with `<dir>`, `<feature>`, `<ids>`
 (that feature's line from `e2e verdicts --due`, after the colon) and `<file>` (a new file in a temp
 folder, outside `<dir>`) filled in, and nothing else: not your notes, not why you wrote a case as you
-did. Where the host cannot start another agent, judge in a separate pass: reread the documents and
-the source from the top, follow the brief to the letter, and write `by` as `same`: the pages show who judged.
+did. Its model is the verify step's (app-e2e, "Who does each step"). In Claude Code with this plugin,
+start it as agent type `codedroid:e2e-verifier`, which has only the tools it needs: a general agent
+first reads every tool and skill you have installed, and costs over half as much again for the same
+verdicts. Where that type is not listed, start a general agent. Where the host cannot start another
+agent, judge in a separate pass: reread the documents and the source from the top, follow the brief
+to the letter, and write `by` as `same`: the pages show who judged.
 
 ```text
 === VERIFIER BRIEF ===

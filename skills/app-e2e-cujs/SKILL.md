@@ -7,6 +7,7 @@ description: Write an Android app's critical user journeys (CUJs) for end-to-end
 
 Cost: first run `npx -y @codedroid/mcp e2e usage start cujs e2e`, and `npx -y @codedroid/mcp e2e usage stop e2e`
 when the step ends, before its last `e2e report` (app-e2e, "Cost").
+An agent that app-e2e started for this step runs neither: the one that started it does.
 
 Input: `e2e/PRD.md`, `e2e/EXPLORE.md`. Output: `e2e/CUJs.md`. Then stop for the user's review:
 they approve or edit before any test case is written.

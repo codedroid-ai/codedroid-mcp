@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readE2e } from "../src/e2e-model.js";
+import { readE2e, STEPS } from "../src/e2e-model.js";
 import { quality } from "../src/e2e-quality.js";
 import { dueCases, recordVerdicts } from "../src/e2e-verdicts.js";
 import { caseHash } from "../src/e2e-verify.js";
@@ -47,6 +47,19 @@ assert.match(verify, /e2e verdicts --due "<dir>"/, "the loop uses the selected d
 assert.match(verify, /VERIFY\.md/, "verify names VERIFY.md");
 const brief = verify.match(/^=== VERIFIER BRIEF ===\r?\n([\s\S]*?)^=== END OF VERIFIER BRIEF ===/m);
 assert.ok(brief, "verify holds the brief between === VERIFIER BRIEF === and === END OF VERIFIER BRIEF ===");
+
+// The lean verifier the Claude Code plugin ships: the type the skill names, and no tool that acts on the phone.
+const agent = fs.readFileSync(new URL("../agents/e2e-verifier.md", import.meta.url), "utf8");
+const agentName = agent.match(/^name: (.+)$/m)[1];
+const pluginName = JSON.parse(fs.readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8")).name;
+assert.ok(verify.includes(`\`${pluginName}:${agentName}\``), "verify starts the agent the plugin ships");
+assert.equal(agent.match(/^tools: (.+)$/m)[1], "Read, Grep, Glob, Bash, Write", "a tools line keeps it lean: without one it gets every tool");
+
+// The steps app-e2e lists models for are the ones models.json may name.
+const table = fs.readFileSync(skillSource("app-e2e"), "utf8").split("## Who does each step\n")[1].match(/^\| Step \| Model \|\n.*\n((?:\|.*\n)+)/m)[1];
+const listed = table.trim().split("\n").flatMap((row) => row.split("|")[1].split(",").map((s) => s.trim()));
+assert.match(table, /^\|[^|]*\brun\b[^|]*\| `standard` \|$/m, "the phone's driver is a standard model unless models.json says otherwise");
+assert.deepEqual(listed.sort(), [...STEPS].sort(), "app-e2e's model table and STEPS in src/e2e-model.js differ");
 for (const selected of ["e2e", "qa/acceptance cases"]) {
   const dispatched = brief[1].replaceAll("<dir>", selected);
   assert.ok(dispatched.includes(`the documents are in its \`${selected}\` folder`), "the verifier receives the selected document folder");
@@ -296,5 +309,51 @@ try {
 } finally {
   fs.rmSync(path.dirname(inlineDir), { recursive: true, force: true });
 }
+
+// How the run skill drives the phone. Every failed case gets a second try, with two exceptions: a leftover that
+// stops it from starting again, and a first try that did something permanent beyond the test's own items. The driver
+// has to name which, and whoever writes the report sends back a failure that names neither.
+const runSkill = fs.readFileSync(skillSource("app-e2e-run"), "utf8");
+const section = (title) => {
+  const body = runSkill.split(/^## /m).find((s) => s.startsWith(title));
+  assert.ok(body, `app-e2e-run has the section ${title}`);
+  return flat(body);
+};
+for (const [title, rules] of [
+  ["Each failure", [
+    "Run every case that failed once more",
+    "Only two things excuse a failed case from its second try",
+    "its first try left something that stops it from starting again",
+    "its first try did something that cannot be undone and reaches beyond the test's own items: a message sent, a purchase, the user's own data changed or deleted",
+    "A stray tap that changed nothing lasting is no excuse",
+    "Neither is a test-bug verdict, nor expecting the same result",
+    "The second excuse holds for every other rerun in this skill too",
+  ]],
+  ["Who drives the phone", [
+    "except a `fail` with no second try and neither excuse of \"Each failure\" named",
+    "Leave that row out and send the case back to a driver",
+    "into two parts of about equal size",
+    "one part per about 25 cases",
+    "A case and every case it `Needs:`, and theirs in turn, go in one part",
+    "Tell the next driver what the last one could not remove",
+  ]],
+  ["Several devices", [
+    "what its second try showed, or which excuse of \"Each failure\" it has: the leftover that stops the case from starting again, or the permanent thing the first try did",
+    "except a failure with neither a second try nor an excuse",
+    "anything a case left that it could not remove",
+    "one part per about 25 cases",
+  ]],
+  ["Each case", [
+    "Send steps you already know together",
+    "Read the screen first whenever the next step depends on what it shows",
+    "never skip or merge away the check of an Expected line",
+    "Before you start the next case, look for anything else this one made",
+  ]],
+]) for (const rule of rules) assert.ok(section(title).includes(rule), `app-e2e-run, ${title}: ${rule}`);
+for (const [gone, why] of [
+  [/could not undo/, "a leftover that does not stop the case is no excuse"],
+  [/costs far more|two short ones/, "no run showed that more drivers cost less"],
+  [/batches of about 10|into batches/, "the cases are split into parts, not small batches"],
+]) assert.doesNotMatch(flat(runSkill), gone, why);
 
 console.log("e2e-skill-formats.test.mjs: ALL PASS");

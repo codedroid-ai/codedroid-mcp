@@ -5,7 +5,7 @@ this pull request ships to every user on merge.
 
 ## Important
 
-- A change to `src/`, `skills/`, `package.json`, `.mcp.json`, `mcp_config.json` or a plugin manifest
+- A change to `src/`, `skills/`, `agents/`, `package.json`, `.mcp.json`, `mcp_config.json` or a plugin manifest
   without a new version (unless labeled `no-release`), or a version edited by hand instead of through
   `scripts/set-version.mjs`.
 - A tool whose name, schema or description changed without `docs/tools.md` regenerated

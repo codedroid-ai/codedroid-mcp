@@ -81,6 +81,14 @@ server gets them with `npx -y @codedroid/mcp skill install` (see [MCP configurat
 | `app-e2e-maintain` | Update cases and journeys after the app changes, and list what nothing tests. |
 | `adaptive-screen-test` | Check which adaptive app quality tier an app reaches, from its manifest and source. |
 
+`app-e2e` runs each step as an agent of its own. `e2e/models.json`, a file you may add to the app's
+repo, replaces their default models: `{"run": "deep"}`, with the steps `explore`, `prd`, `cujs`,
+`testcases`, `verify` and `run`, and `standard`, `deep` or a model's name your client knows. By
+default `explore`, `verify` and `run` are `standard` (in Claude Code, Sonnet drives the phone) and
+the rest `deep`; a `deep` agent always judges the failures and writes the report. The Claude Code
+plugin also installs the agent `codedroid:e2e-verifier`, which judges the test cases with only the
+tools it needs.
+
 The CLI checks what these skills write: see the [quality report](#quality-report-for-an-apps-e2e-folder)
 for an app's e2e folder.
 
@@ -463,6 +471,7 @@ same file wherever it is run from.
 The four documents are written in that order. One that is missing while no later one exists is not
 written yet, not a problem: the command names it (`Not written yet: PRD.md, CUJs.md, TESTCASES.md.
 Next: PRD.md.`) and its page says so. One missing before a document that exists is a problem.
+So is a `models.json` that is not a JSON object of step names and models (see [Skills](#skills)).
 
 With `--check` it writes nothing and prints `stale: <file>` for every page that is missing, is a
 link or not a regular file, or was built from older documents (and for a missing `QUALITY.md` or
@@ -1007,7 +1016,7 @@ what ships carries a new version, and CI holds it to that.
 2. Run `npm test`, `claude plugin validate .claude-plugin/plugin.json` and
    `claude plugin validate claude-plugin --profile directory --strict`, and open the pull request.
    CI (`ci.yml`) runs the tests on Node 20, 22 and 24, and checks that the version is not on npm
-   yet and is newer than npm's `latest`; a pull request that changes `src/`, `skills/` or a manifest
+   yet and is newer than npm's `latest`; a pull request that changes `src/`, `skills/`, `agents/` or a manifest
    without a new version fails, unless it has the `no-release` label (part of a change a later
    pull request releases).
 3. Merge. `release.yml` publishes to npm with provenance, tags `v<x.y.z>`, writes the GitHub release

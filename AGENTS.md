@@ -9,7 +9,7 @@ pull request that changes what ships without a new version. Full procedure: the 
 
 Before opening a pull request, and again before pushing to one that is open:
 
-1. If the diff against `origin/main` touches `src/`, `skills/`, `package.json`, `.mcp.json`,
+1. If the diff against `origin/main` touches `src/`, `skills/`, `agents/`, `package.json`, `.mcp.json`,
    `mcp_config.json`, or the `.claude-plugin`, `.codex-plugin` or `.antigravity-plugin` manifests,
    the pull request needs a new version. The exception: the user says this pull request is part of a
    change a later one releases. Then add the `no-release` label instead.

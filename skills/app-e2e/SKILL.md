@@ -17,7 +17,49 @@ order and stop at the two gates:
 | 4b | app-e2e-verify | `e2e/VERIFY.md`, through `e2e verdicts` | **Gate 2: the user approves `e2e/TESTCASES.html`, and any case that runs a CodeDroid task.** Point them at the verifier's verdicts and the "Left open" list on `e2e/QUALITY.html`. |
 | 5 | app-e2e-run | `e2e/reports/<date>/REPORT.md` and screenshots | report (below) |
 
-Load each step's skill when you reach it; this table is not the step.
+This table is not the step: each step's skill is, read by whoever does the step.
+
+## Who does each step
+
+You orchestrate. Every request re-reads its whole conversation, so a run done in the conversation
+that wrote the documents pays for all of them again at each tap. Start each step as a fresh agent, in the
+foreground, one after the other. The documents in `e2e/` carry everything from one step to the
+next, so give it only:
+- the step's skill to load and follow, and the documents' folder;
+- what the user told you that no document holds: the release candidate, the account, the device,
+  what is off limits, which approvals they gave;
+- that it runs no `e2e usage` command (you run start before it and stop after it) and asks the user
+  nothing: a question comes back to you;
+- what to return: the files it wrote, its open questions, and for a run the counts and findings. Not
+  what it read.
+
+Then read the files it wrote, not its work. The gates, every question to the user and the
+`Approved:` line stay with you. The verify and run steps start agents of their own.
+
+Each step has a model:
+
+| Step | Model |
+| --- | --- |
+| explore, verify, run | `standard` |
+| prd, cujs, testcases | `deep` |
+
+`deep` is your host's strongest everyday model (Claude Code: `opus`), `standard` the one below it
+(Claude Code: `sonnet`). For verify and run it is the model of the agents they start (the
+verifiers, the drivers). The agent that does the step itself, and so repairs the cases, judges the
+failures and writes the report, is `deep`: start it as that. `e2e/models.json`, when it exists,
+replaces any model in the table, with `standard`, `deep` or a model's name your host knows:
+
+```json
+{ "explore": "deep", "run": "deep" }
+```
+
+Create it only when the user asks for other models, and commit it with the documents. Do the
+writing steps with a weaker model only on the user's word: they cost little, and a thin PRD hides
+bugs from every later step.
+
+Where your host cannot start agents, do the steps yourself, in order. Where it starts agents but
+cannot start one from another, do verify and run yourself and start their verifiers and drivers.
+Where it cannot choose an agent's model, start it without one. In each case say so in the report.
 
 After each step's document is written, run `npx -y @codedroid/mcp e2e report e2e` from the repo
 root. It must print no problems before you go on: exit 1 means it found some, printed as

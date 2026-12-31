@@ -415,6 +415,47 @@ if (process.getuid?.() !== 0) {
   for (const page of ["PRD.html", "reports/2026-01-02/REPORT.html"]) assert.ok(fs.readFileSync(path.join(shotLocked, page), "utf8").includes("See the 1 problem"), `${page} banner`);
 }
 
+// models.json: optional; a model name per step. A name `e2e report` cannot use is a problem, never ignored.
+{
+  const withModels = (text) => { const d = copy((c) => fs.writeFileSync(path.join(c, "models.json"), text)); return run("report", d); };
+  r = withModels('{"explore": "standard", "prd": "deep", "cujs": "deep", "testcases": "deep", "verify": "haiku", "run": "gpt-6.2-sol"}');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = withModels('\uFEFF{"run": "standard"}');
+  assert.equal(r.status, 0, `a byte order mark is not a problem: ${r.stdout}${r.stderr}`);
+  const steps = "explore, prd, cujs, testcases, verify or run";
+  for (const [text, message] of [
+    ['{"runs": "standard"}', `"runs" is not a step: use ${steps}`],
+    ['{"judge": "deep"}', `"judge" is not a step: use ${steps}`],
+    ['{"constructor": "deep"}', `"constructor" is not a step: use ${steps}`],
+    ['{"run": ""}', '"run" must be "standard", "deep" or a model\'s name'],
+    ['{"run": 5}', '"run" must be "standard", "deep" or a model\'s name'],
+    ['{"run": "two words"}', '"run" must be "standard", "deep" or a model\'s name'],
+    ["[]", "models.json must be a JSON object: a step's name, then its model"],
+    ["5", "models.json must be a JSON object: a step's name, then its model"],
+    ["null", "models.json must be a JSON object: a step's name, then its model"],
+    ["{run: deep}", "models.json is not valid JSON"],
+  ]) {
+    r = withModels(text);
+    assert.equal(r.status, 1, `${text}: ${r.stdout}${r.stderr}`);
+    assert.ok(r.stdout.includes(`models.json:1: ${message}`), `${text}: ${r.stdout}`);
+  }
+  if (process.platform !== "win32") {
+    const outside = path.join(root, "models-outside.json");
+    fs.writeFileSync(outside, "{}");
+    r = run("report", copy((c) => fs.symlinkSync(outside, path.join(c, "models.json"))));
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.stdout.includes("models.json is a link or leads outside the folder: not read"), r.stdout);
+    r = run("report", copy((c) => fs.mkdirSync(path.join(c, "models.json"))));
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.stdout.includes("models.json is not a regular file: not read"), r.stdout);
+    if (process.getuid() !== 0) { // root reads it anyway
+      r = run("report", copy((c) => fs.writeFileSync(path.join(c, "models.json"), "{}", { mode: 0 })));
+      assert.equal(r.status, 2, r.stdout + r.stderr);
+      assert.match(r.stdout + r.stderr, /Cannot read models\.json: EACCES/);
+    }
+  }
+}
+
 assert.deepEqual(fs.readdirSync(home), [], "HOME still empty");
 fs.rmSync(root, { recursive: true, force: true });
 fs.rmSync(home, { recursive: true, force: true });

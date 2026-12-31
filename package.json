@@ -1,6 +1,6 @@
 {
   "name": "@codedroid/mcp",
-  "version": "0.1.61",
+  "version": "0.1.62",
   "mcpName": "io.github.codedroid-ai/codedroid-mcp",
   "description": "MCP server for controlling Android devices through CodeDroid from Claude Code, Codex, Antigravity, and other MCP clients.",
   "type": "module",
@@ -11,6 +11,7 @@
   "files": [
     "src",
     "skills",
+    "agents",
     ".claude-plugin",
     ".codex-plugin",
     ".agents/plugins/marketplace.json",
