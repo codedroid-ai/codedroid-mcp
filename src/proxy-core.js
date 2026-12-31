@@ -40,6 +40,7 @@ import {
 /** Device tools drive a real screen — give them a generous budget and let
  *  progress notifications keep the clock alive. */
 const CALL_TOOL_TIMEOUT_MS = 120_000;
+const TOOL_DEADLINE_MARGIN_MS = 5_000; // grace over a tool's own timeout_ms before the client gives up (COD-284)
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
@@ -290,6 +291,13 @@ export async function buildProxyServer({
       const name = request.params.name;
       const forward = async (args) => {
         const params = { ...request.params, arguments: args, _meta: meta };
+        // A tool that carries its own deadline (e.g. wait_for's timeout_ms) is bound by it (+ a
+        // margin) with a fixed deadline, so a stuck or dead runner surfaces near the tool's own
+        // timeout instead of hanging for the full CALL_TOOL_TIMEOUT_MS (COD-284).
+        const toolTimeoutMs = Number(args?.timeout_ms);
+        const requestOptions = Number.isFinite(toolTimeoutMs) && toolTimeoutMs > 0
+          ? { timeout: toolTimeoutMs + TOOL_DEADLINE_MARGIN_MS, resetTimeoutOnProgress: false }
+          : { timeout: CALL_TOOL_TIMEOUT_MS, resetTimeoutOnProgress: true };
         // A failure comes back as a tool error, not a protocol one, so the model reads why. Only a
         // call that never left is tried again: a tap whose answer was lost still happened, and
         // replaying it is worse than saying so.
@@ -303,7 +311,7 @@ export async function buildProxyServer({
           return client.request(
             { method: request.method, params },
             CallToolResultSchema,
-            { timeout: CALL_TOOL_TIMEOUT_MS, resetTimeoutOnProgress: true },
+            requestOptions,
           );
         };
         const run = UNQUEUED_TOOLS.has(name) ? call : () => runExclusive(call);
